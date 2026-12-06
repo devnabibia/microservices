@@ -24,6 +24,7 @@ services:
       DB_MAX_CONN_LIFETIME: ${DB_MAX_CONN_LIFETIME:-1h}
       DB_MAX_CONN_IDLE_TIME: ${DB_MAX_CONN_IDLE_TIME:-15m}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      AUTH_INTERNAL_TOKEN: ${AUTH_INTERNAL_TOKEN:?Set AUTH_INTERNAL_TOKEN in .env}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -53,6 +54,7 @@ services:
       context: ./user-service
     environment:
       AUTH_SERVICE_URL: http://auth-service:8081
+      AUTH_INTERNAL_TOKEN: ${AUTH_INTERNAL_TOKEN:?Set AUTH_INTERNAL_TOKEN in .env}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     ports:
