@@ -146,9 +146,6 @@ FROM users WHERE email = lower($1)
 	if !user.EmailVerified {
 		return User{}, errors.New("email verification required")
 	}
-	if !user.EmailVerified {
-		return User{}, errors.New("email verification required")
-	}
 	return user, nil
 }
 
