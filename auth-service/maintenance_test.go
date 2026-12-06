@@ -21,6 +21,17 @@ func TestCleanupExpiredRecords(t *testing.T) {
 	}
 	defer store.Close()
 
+	var migrationVersion int64
+	if err := store.pool.QueryRow(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&migrationVersion); err != nil {
+		t.Fatal(err)
+	}
+	if migrationVersion != 1 {
+		t.Fatalf("schema migration version = %d, want 1", migrationVersion)
+	}
+	if err := store.migrate(ctx); err != nil {
+		t.Fatalf("reapplying migrations should be safe: %v", err)
+	}
+
 	email := fmt.Sprintf("cleanup-%d@example.test", time.Now().UnixNano())
 	user, err := store.Register(ctx, "Cleanup Test", email, "a-long-cleanup-test-password")
 	if err != nil {
