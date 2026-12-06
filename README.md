@@ -141,9 +141,21 @@ GitHub Actions checks formatting, tests, and builds for both services.
 
 ## Request rate limiting
 
-Both HTTP services apply an in-memory token-bucket limit per remote client IP: a burst of 30 requests, replenishing at 2 requests per second. Requests over the limit receive HTTP `429` with a `Retry-After` header. The limiter bounds its client table and periodically removes idle entries. It uses the socket peer address and deliberately does not trust client-supplied `X-Forwarded-For` headers.
+The public User Service gateway applies in-memory token-bucket limits per socket peer IP and route class:
 
-This limiter is process-local. It protects a single instance from basic bursts, but limits are not shared across replicas and restart when a process restarts. Before horizontally scaling or exposing the services directly to the internet, enforce shared limits at an API gateway or use a shared store such as Redis. Tune thresholds for real traffic and consider stricter route-specific limits for login and registration.
+| Route class | Burst | Refill |
+|---|---:|---:|
+| Login | 10 | 0.2 requests/second |
+| Registration | 5 | 0.05 requests/second |
+| Verification resend and password-reset request | 3 | 0.05 requests/second |
+| Password-reset confirmation | 5 | 0.1 requests/second |
+| Refresh | 20 | 0.5 requests/second |
+| Administrator routes | 30 | 1 request/second |
+| Other routes | 60 | 5 requests/second |
+
+Requests over a limit receive HTTP `429` with a `Retry-After` header. The limiter bounds each route-class client table and periodically removes idle entries. It uses the socket peer address and deliberately does not trust client-supplied `X-Forwarded-For` headers. The Auth Service is private behind the User Service gateway and does not apply a second per-IP limiter, which would otherwise treat all gateway traffic as one client.
+
+These limits are process-local and are not shared across replicas; they reset when a process restarts. Before horizontally scaling, add shared rate limiting at the ingress/API gateway or use a shared store such as Redis. When deploying behind a reverse proxy, configure rate limiting at that trusted ingress or add an explicit trusted-proxy IP policy rather than blindly trusting forwarded headers.
 
 ## Security and production notes
 
