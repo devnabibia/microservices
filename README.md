@@ -111,6 +111,12 @@ cd ../user-service && go test -race -cover ./...
 
 GitHub Actions checks formatting, tests, and builds for both services.
 
+## Request rate limiting
+
+Both HTTP services apply an in-memory token-bucket limit per remote client IP: a burst of 30 requests, replenishing at 2 requests per second. Requests over the limit receive HTTP `429` with a `Retry-After` header. The limiter bounds its client table and periodically removes idle entries. It uses the socket peer address and deliberately does not trust client-supplied `X-Forwarded-For` headers.
+
+This limiter is process-local. It protects a single instance from basic bursts, but limits are not shared across replicas and restart when a process restarts. Before horizontally scaling or exposing the services directly to the internet, enforce shared limits at an API gateway or use a shared store such as Redis. Tune thresholds for real traffic and consider stricter route-specific limits for login and registration.
+
 ## Security and production notes
 
 Passwords are stored with salted PBKDF2-HMAC-SHA256 (310,000 iterations). Refresh tokens are random, stored only as SHA-256 hashes, and rotated transactionally. JWT signing uses HS256 and requires a secret of at least 32 characters.
