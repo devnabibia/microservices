@@ -238,7 +238,7 @@ The gateway generates or validates an `X-Request-ID` for each request, returns i
 
 ## Continuous integration and dependency security
 
-Pull requests and feature-branch pushes run formatting checks, race-enabled tests, `go vet`, builds, and container-image builds for both services. A Docker Compose smoke test starts PostgreSQL and both services, checks liveness/readiness, registers an unverified account, and confirms that the account cannot log in before email verification. A separate scheduled and pull-request vulnerability workflow runs `govulncheck` for both Go modules. Dependabot checks Go modules and GitHub Actions weekly.
+Pull requests and feature-branch pushes run formatting checks, race-enabled tests, `go vet`, builds, and container-image builds for both services. A Docker Compose end-to-end smoke test starts PostgreSQL and both services, checks liveness/readiness, verifies that unverified accounts cannot log in, then exercises login, refresh-token rotation, individual session revocation, password change, revoke-all, and logout through the public gateway. A separate scheduled and pull-request vulnerability workflow runs `govulncheck` for both Go modules. Dependabot checks Go modules and GitHub Actions weekly.
 
 
 ## PostgreSQL connection pool
