@@ -16,6 +16,9 @@ func TestProxyPreservesStatusBodyAndAuthorization(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			t.Fatal("authorization header was not forwarded")
 		}
+		if r.Header.Get("X-Request-ID") != "trace-test-123" {
+			t.Fatal("request ID was not forwarded")
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
 		_, _ = w.Write([]byte(`{"error":"account exists"}`))
@@ -26,6 +29,7 @@ func TestProxyPreservesStatusBodyAndAuthorization(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/user/register", strings.NewReader(`{"name":"A"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer test-token")
+	req.Header.Set("X-Request-ID", "trace-test-123")
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, req)
 
