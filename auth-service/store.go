@@ -60,8 +60,8 @@ func databasePoolSettingsFromEnv(lookup func(string) string) (databasePoolSettin
 		return databasePoolSettings{}, err
 	}
 	return databasePoolSettings{
-		maxConns: maxConns,
-		minConns: minConns,
+		maxConns:        maxConns,
+		minConns:        minConns,
 		maxConnLifetime: maxLifetime,
 		maxConnIdleTime: maxIdleTime,
 	}, nil
