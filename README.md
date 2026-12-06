@@ -198,3 +198,20 @@ The gateway generates or validates an `X-Request-ID` for each request, returns i
 ## Continuous integration and dependency security
 
 Pull requests and feature-branch pushes run formatting checks, race-enabled tests, `go vet`, builds, and container-image builds for both services. A Docker Compose smoke test starts PostgreSQL and both services, checks liveness/readiness, registers an unverified account, and confirms that the account cannot log in before email verification. A separate scheduled and pull-request vulnerability workflow runs `govulncheck` for both Go modules. Dependabot checks Go modules and GitHub Actions weekly.
+
+
+## PostgreSQL connection pool
+
+The Auth Service validates and applies these optional environment settings at startup:
+
+- `DB_MAX_CONNS` — maximum open connections (default `10`).
+- `DB_MIN_CONNS` — minimum retained connections (default `1`; `0` is allowed).
+- `DB_MAX_CONN_LIFETIME` — maximum connection lifetime (default `1h`).
+- `DB_MAX_CONN_IDLE_TIME` — maximum idle connection lifetime (default `15m`).
+
+Invalid values or a minimum larger than the maximum prevent startup rather than silently using unsafe defaults. When scaling replicas, size the per-instance maximum against PostgreSQL's total connection budget.
+
+
+## Database maintenance and retention
+
+The Auth Service runs a cleanup pass at startup and every 24 hours. It removes expired account-verification/password-reset tokens, expired or long-revoked refresh tokens, and successfully delivered or dead-lettered email jobs after 30 days. Audit events are retained; configure an explicit compliance retention policy before adding automated audit deletion. Pending email jobs are never sent after their associated one-time token expires; cleanup dead-letters those jobs and erases their encrypted payloads. The cleanup uses database indexes on expiry and terminal outbox timestamps.
