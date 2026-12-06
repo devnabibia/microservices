@@ -21,7 +21,15 @@ func adminOnly(store *Store, secret string, next http.Handler) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 		user, err := store.GetUser(ctx, email)
-		if err != nil || !user.IsActive {
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeJSON(w, http.StatusUnauthorized, apiError{Error: "active account required"})
+			} else {
+				writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "could not verify account permissions"})
+			}
+			return
+		}
+		if !user.IsActive {
 			writeJSON(w, http.StatusUnauthorized, apiError{Error: "active account required"})
 			return
 		}
