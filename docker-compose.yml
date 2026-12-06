@@ -39,16 +39,29 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
 
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   user-service:
     build:
       context: ./user-service
     environment:
       AUTH_SERVICE_URL: http://auth-service:8081
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     ports:
       - "8080:8080"
     depends_on:
-      - auth-service
+      auth-service:
+        condition: service_started
+      redis:
+        condition: service_healthy
     restart: unless-stopped
     stop_grace_period: 30s
 

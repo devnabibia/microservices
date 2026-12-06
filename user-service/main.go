@@ -21,6 +21,12 @@ func main() {
 	if authURL == "" {
 		authURL = "http://localhost:8081"
 	}
+	limiterStore, err := newRateLimitStoreFromEnv()
+	if err != nil {
+		log.Fatalf("initialize rate limit store: %v", err)
+	}
+	defer limiterStore.Close()
+
 	client := &http.Client{Timeout: 7 * time.Second}
 	metrics := newHTTPMetrics()
 
@@ -40,6 +46,9 @@ func main() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		if resp.StatusCode != http.StatusOK {
 			return errors.New("auth service is not ready")
+		}
+		if err := limiterStore.Ping(ctx); err != nil {
+			return errors.New("shared rate limit store is not ready")
 		}
 		return nil
 	})
@@ -66,7 +75,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              ":8080",
-		Handler:           securityHeaders(requestIDMiddleware(metrics.middleware(rateLimitMiddleware(mux)))),
+		Handler:           securityHeaders(requestIDMiddleware(metrics.middleware(rateLimitMiddlewareWithStore(mux, limiterStore)))),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

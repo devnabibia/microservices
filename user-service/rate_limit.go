@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"math"
 	"net"
 	"net/http"
@@ -109,22 +110,53 @@ func remoteClientIP(remoteAddr string) string {
 	return remoteAddr
 }
 
+type rateLimitStore interface {
+	Allow(context.Context, string, rateLimitPolicy) (bool, error)
+	Ping(context.Context) error
+	Close() error
+}
+
+type localRateLimitStore struct {
+	mu       sync.Mutex
+	limiters map[string]*rateLimiter
+}
+
+func newLocalRateLimitStore() *localRateLimitStore {
+	return &localRateLimitStore{limiters: make(map[string]*rateLimiter)}
+}
+
+func (s *localRateLimitStore) Allow(_ context.Context, key string, policy rateLimitPolicy) (bool, error) {
+	s.mu.Lock()
+	limiter := s.limiters[policy.name]
+	if limiter == nil {
+		limiter = newRateLimiter(policy.capacity, policy.perSec)
+		s.limiters[policy.name] = limiter
+	}
+	s.mu.Unlock()
+	return limiter.allow(key, time.Now()), nil
+}
+
+func (s *localRateLimitStore) Ping(context.Context) error { return nil }
+func (s *localRateLimitStore) Close() error               { return nil }
+
 func rateLimitMiddleware(next http.Handler) http.Handler {
-	limiters := make(map[string]*rateLimiter)
-	var mu sync.Mutex
+	return rateLimitMiddlewareWithStore(next, newLocalRateLimitStore())
+}
 
+func rateLimitMiddlewareWithStore(next http.Handler, store rateLimitStore) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		policy := policyForRequest(r.Method, r.URL.Path)
-		mu.Lock()
-		limiter := limiters[policy.name]
-		if limiter == nil {
-			limiter = newRateLimiter(policy.capacity, policy.perSec)
-			limiters[policy.name] = limiter
+		if r.URL.Path == "/health/live" || r.URL.Path == "/health/ready" || r.URL.Path == "/health" {
+			next.ServeHTTP(w, r)
+			return
 		}
-		mu.Unlock()
-
+		policy := policyForRequest(r.Method, r.URL.Path)
 		key := remoteClientIP(r.RemoteAddr) + "|" + policy.name
-		if !limiter.allow(key, time.Now()) {
+		allowed, err := store.Allow(r.Context(), key, policy)
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "rate limiting is temporarily unavailable"})
+			return
+		}
+		if !allowed {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(1/policy.perSec))))
 			writeJSON(w, http.StatusTooManyRequests, apiError{Error: "too many requests; try again shortly"})
 			return

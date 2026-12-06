@@ -9,6 +9,7 @@ This document covers local operation and the checks required before a production
 | Public API gateway | `user-service` | 8080 | 8080 |
 | Authentication API | `auth-service` | 8081 | Private |
 | PostgreSQL | `database` | 5432 | Private |
+| Redis | `redis` | 6379 | Private |
 
 The User Service is the only HTTP service published by the default Compose configuration. PostgreSQL and the Auth Service remain on the private Compose network.
 
@@ -27,7 +28,8 @@ The User Service is the only HTTP service published by the default Compose confi
 3. Set `POSTGRES_PASSWORD` and a `JWT_SECRET` of at least 32 characters.
 4. To enable verification and reset emails, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `OUTBOX_ENCRYPTION_KEY`, and `APP_PUBLIC_URL`.
 5. Use HTTPS for `APP_PUBLIC_URL` outside local development. SMTP delivery requires STARTTLS.
-6. Start the stack:
+6. Keep `REDIS_URL=redis://redis:6379/0` for Docker Compose, or set it to a private managed Redis endpoint (prefer `rediss://` with TLS) for a remote deployment.
+7. Start the stack:
 
    ```sh
    docker compose up -d --build
@@ -96,7 +98,7 @@ A restore is destructive. It requires an explicit confirmation variable, stops b
 ## Scaling and known limits
 
 - The Auth Service connection pool is configurable with `DB_MAX_CONNS`, `DB_MIN_CONNS`, `DB_MAX_CONN_LIFETIME`, and `DB_MAX_CONN_IDLE_TIME`. Set per-replica pool limits against the total PostgreSQL connection budget.
-- Rate limiting is currently process-local. Route-specific policies are enforced at the gateway, but limits are not shared across multiple User Service replicas. Add a shared gateway or Redis-backed limiter before horizontally scaling public gateway replicas.
+- Route-specific rate limits are enforced at the gateway. Configure `REDIS_URL` to use the shared Redis-backed limiter across User Service replicas; Compose does this by default. If Redis is unavailable, the gateway fails closed with HTTP `503` and readiness fails, while liveness remains available. Leaving `REDIS_URL` blank selects the process-local development fallback, which is not shared across replicas. Use a private, authenticated Redis service with TLS in production.
 - The email outbox uses `FOR UPDATE SKIP LOCKED`, so multiple Auth Service replicas can claim different jobs. SMTP delivery is at-least-once; a crash after SMTP acceptance but before recording success may produce a duplicate email.
 - Audit events are retained indefinitely by default. Define a retention policy that meets applicable legal and compliance requirements before deleting them.
 - TLS termination, firewall rules, secret storage/rotation, and external monitoring must be configured at the deployment platform or ingress layer.
