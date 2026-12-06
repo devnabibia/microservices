@@ -145,6 +145,10 @@ func rateLimitMiddleware(next http.Handler) http.Handler {
 
 func rateLimitMiddlewareWithStore(next http.Handler, store rateLimitStore) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health/live" || r.URL.Path == "/health/ready" || r.URL.Path == "/health" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		policy := policyForRequest(r.Method, r.URL.Path)
 		key := remoteClientIP(r.RemoteAddr) + "|" + policy.name
 		allowed, err := store.Allow(r.Context(), key, policy)
