@@ -50,6 +50,7 @@ func main() {
 	mux.HandleFunc("POST /user/verify-email/resend", proxyHandler(client, authURL+"/verify-email/resend"))
 	mux.HandleFunc("POST /user/password-reset/request", proxyHandler(client, authURL+"/password-reset/request"))
 	mux.HandleFunc("POST /user/password-reset/confirm", proxyHandler(client, authURL+"/password-reset/confirm"))
+	mux.HandleFunc("POST /user/password/change", proxyHandler(client, authURL+"/password/change"))
 	mux.HandleFunc("POST /user/login", proxyHandler(client, authURL+"/login"))
 	mux.HandleFunc("POST /user/refresh", proxyHandler(client, authURL+"/refresh"))
 	mux.HandleFunc("POST /user/logout", proxyHandler(client, authURL+"/logout"))
