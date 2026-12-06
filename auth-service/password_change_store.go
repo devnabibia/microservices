@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
-	"crypto/subtle"
 
 	"github.com/jackc/pgx/v5"
 )
