@@ -96,7 +96,7 @@ A restore is destructive. It requires an explicit confirmation variable, stops b
 ## Scaling and known limits
 
 - The Auth Service connection pool is configurable with `DB_MAX_CONNS`, `DB_MIN_CONNS`, `DB_MAX_CONN_LIFETIME`, and `DB_MAX_CONN_IDLE_TIME`. Set per-replica pool limits against the total PostgreSQL connection budget.
-- Route-specific rate limits are enforced at the gateway. Configure `REDIS_URL` to use the shared Redis-backed limiter across User Service replicas; Compose does this by default. If Redis is unavailable, the gateway fails closed and readiness fails. Leaving `REDIS_URL` blank selects the process-local development fallback, which is not shared across replicas.
+- Route-specific rate limits are enforced at the gateway. Configure `REDIS_URL` to use the shared Redis-backed limiter across User Service replicas; Compose does this by default. If Redis is unavailable, the gateway fails closed with HTTP `503` and readiness fails, while liveness remains available. Leaving `REDIS_URL` blank selects the process-local development fallback, which is not shared across replicas. Use a private, authenticated Redis service with TLS in production.
 - The email outbox uses `FOR UPDATE SKIP LOCKED`, so multiple Auth Service replicas can claim different jobs. SMTP delivery is at-least-once; a crash after SMTP acceptance but before recording success may produce a duplicate email.
 - Audit events are retained indefinitely by default. Define a retention policy that meets applicable legal and compliance requirements before deleting them.
 - TLS termination, firewall rules, secret storage/rotation, and external monitoring must be configured at the deployment platform or ingress layer.
