@@ -9,6 +9,7 @@ This document covers local operation and the checks required before a production
 | Public API gateway | `user-service` | 8080 | 8080 |
 | Authentication API | `auth-service` | 8081 | Private |
 | PostgreSQL | `database` | 5432 | Private |
+| Redis | `redis` | 6379 | Private |
 
 The User Service is the only HTTP service published by the default Compose configuration. PostgreSQL and the Auth Service remain on the private Compose network.
 
@@ -27,7 +28,8 @@ The User Service is the only HTTP service published by the default Compose confi
 3. Set `POSTGRES_PASSWORD` and a `JWT_SECRET` of at least 32 characters.
 4. To enable verification and reset emails, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `OUTBOX_ENCRYPTION_KEY`, and `APP_PUBLIC_URL`.
 5. Use HTTPS for `APP_PUBLIC_URL` outside local development. SMTP delivery requires STARTTLS.
-6. Start the stack:
+6. Keep `REDIS_URL=redis://redis:6379/0` for Docker Compose, or set it to a private managed Redis endpoint (prefer `rediss://` with TLS) for a remote deployment.
+7. Start the stack:
 
    ```sh
    docker compose up -d --build
