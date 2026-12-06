@@ -9,9 +9,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
@@ -51,7 +56,49 @@ jobs:
           test -z "$(gofmt -l .)"
       - name: Test
         run: go test -race -cover ./...
+      - name: Static analysis
+        run: go vet ./...
       - name: Build
         run: go build ./...
       - name: Build container image
         run: docker build -t microservices-${{ matrix.service }} .
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password
+      JWT_SECRET: ci-jwt-secret-0123456789abcdef0123456789abcdef
+      APP_PUBLIC_URL: http://localhost:8080
+      METRICS_TOKEN: ""
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Build and start stack
+        run: docker compose up -d --build
+      - name: Verify health endpoints and registration flow
+        run: |
+          ready=0
+          for attempt in {1..60}; do
+            if curl --fail --silent http://localhost:8080/health/ready >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = "1"
+          curl --fail --silent http://localhost:8080/health/live
+          email="ci-$(date +%s)-$RANDOM@example.test"
+          response=$(curl --fail --silent --show-error \
+            -H "Content-Type: application/json" \
+            -d "{\"name\":\"CI Smoke Test\",\"email\":\"$email\",\"password\":\"ci-smoke-test-password\"}" \
+            http://localhost:8080/user/register)
+          echo "$response" | jq -e '.user.email_verified == false and .verification_email_queued == false'
+          status=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"$email\",\"password\":\"ci-smoke-test-password\"}" \
+            http://localhost:8080/user/login)
+          test "$status" = "403"
+      - name: Stop stack
+        if: always()
+        run: docker compose down --volumes
