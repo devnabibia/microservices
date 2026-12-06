@@ -3,6 +3,8 @@ package main
 import (
 	"net"
 	"net/http"
+	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -121,7 +123,7 @@ func rateLimitMiddleware(next http.Handler) http.Handler {
 
 		key := remoteClientIP(r.RemoteAddr) + "|" + policy.name
 		if !limiter.allow(key, time.Now()) {
-			w.Header().Set("Retry-After", "1")
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(1/policy.perSec))))
 			writeJSON(w, http.StatusTooManyRequests, apiError{Error: "too many requests; try again shortly"})
 			return
 		}
