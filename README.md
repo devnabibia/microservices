@@ -215,3 +215,8 @@ Invalid values or a minimum larger than the maximum prevent startup rather than 
 ## Database maintenance and retention
 
 The Auth Service runs a cleanup pass at startup and every 24 hours. It removes expired account-verification/password-reset tokens, expired or long-revoked refresh tokens, and successfully delivered or dead-lettered email jobs after 30 days. Audit events are retained; configure an explicit compliance retention policy before adding automated audit deletion. Pending email jobs are never sent after their associated one-time token expires; cleanup dead-letters those jobs and erases their encrypted payloads. The cleanup uses database indexes on expiry and terminal outbox timestamps.
+
+
+## Versioned database schema
+
+The Auth Service applies schema migrations transactionally and records applied versions in `schema_migrations`. A PostgreSQL advisory transaction lock prevents two replicas from applying the same migration concurrently. The initial schema is migration version 1; future schema changes must be added as a new, higher-numbered migration and must not rewrite an already released migration. Existing installations created by the earlier idempotent bootstrap are adopted by applying the baseline migration safely.
