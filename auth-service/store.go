@@ -206,7 +206,6 @@ func (s *Store) RevokeRefreshToken(ctx context.Context, token string) error {
 	return err
 }
 
-
 func (s *Store) ListUsers(ctx context.Context, limit, offset int) ([]User, error) {
 	rows, err := s.pool.Query(ctx, `
 SELECT id, name, email, role, is_active, created_at
