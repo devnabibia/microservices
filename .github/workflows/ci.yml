@@ -52,6 +52,7 @@ jobs:
         run: go mod tidy
       - name: Format check
         run: |
+          gofmt -d .
           gofmt -l .
           test -z "$(gofmt -l .)"
       - name: Test
