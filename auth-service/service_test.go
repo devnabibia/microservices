@@ -41,3 +41,28 @@ func TestPasswordDerivationUsesSalt(t *testing.T) {
 		t.Fatal("same password and salt should derive the same hash")
 	}
 }
+
+func TestMailerConfigurationRequiresPublicURLsAndSMTPHost(t *testing.T) {
+	t.Setenv("SMTP_HOST", "smtp.example.test")
+	t.Setenv("SMTP_PORT", "587")
+	t.Setenv("SMTP_FROM", "noreply@example.test")
+	t.Setenv("APP_PUBLIC_URL", "https://app.example.test")
+	mailer := NewMailerFromEnv()
+	if !mailer.Configured() {
+		t.Fatal("expected complete SMTP configuration to be accepted")
+	}
+	t.Setenv("SMTP_HOST", "")
+	if NewMailerFromEnv().Configured() {
+		t.Fatal("expected missing SMTP host to disable mail delivery")
+	}
+}
+
+func TestMailerRejectsInvalidPort(t *testing.T) {
+	t.Setenv("SMTP_HOST", "smtp.example.test")
+	t.Setenv("SMTP_PORT", "not-a-port")
+	t.Setenv("SMTP_FROM", "noreply@example.test")
+	t.Setenv("APP_PUBLIC_URL", "https://app.example.test")
+	if NewMailerFromEnv().Configured() {
+		t.Fatal("expected invalid SMTP port to disable mail delivery")
+	}
+}
