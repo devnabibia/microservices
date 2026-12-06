@@ -88,6 +88,21 @@ func (s *Store) migrate(ctx context.Context) error {
 		)`,
 		"CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens(user_id)",
 		"CREATE INDEX IF NOT EXISTS idx_refresh_tokens_expires_at ON refresh_tokens(expires_at)",
+		`CREATE TABLE IF NOT EXISTS email_outbox (
+			id BIGSERIAL PRIMARY KEY,
+			user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+			recipient VARCHAR(254) NOT NULL,
+			purpose VARCHAR(32) NOT NULL CHECK (purpose IN ('verify_email', 'password_reset')),
+			encrypted_payload BYTEA NOT NULL,
+			attempts INTEGER NOT NULL DEFAULT 0,
+			next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			locked_until TIMESTAMPTZ,
+			sent_at TIMESTAMPTZ,
+			dead_at TIMESTAMPTZ,
+			last_error VARCHAR(500),
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		"CREATE INDEX IF NOT EXISTS idx_email_outbox_pending ON email_outbox(next_attempt_at, created_at) WHERE sent_at IS NULL AND dead_at IS NULL",
 	}
 	for _, statement := range statements {
 		if _, err := s.pool.Exec(ctx, statement); err != nil {

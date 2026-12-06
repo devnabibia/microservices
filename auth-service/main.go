@@ -68,10 +68,17 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "auth-service"})
 	})
 	mailer := NewMailerFromEnv()
-	mux.HandleFunc("POST /register", registerHandler(store, mailer))
+	encryption, encryptionErr := NewOutboxCipherFromEnv()
+	if encryptionErr != nil && mailer.Configured() {
+		log.Printf("email outbox disabled: %v", encryptionErr)
+	}
+	if mailer.Configured() && encryption != nil {
+		go runEmailOutbox(context.Background(), store, mailer, encryption)
+	}
+	mux.HandleFunc("POST /register", registerHandler(store, mailer, encryption))
 	mux.HandleFunc("GET /verify-email", verifyEmailHandler(store))
-	mux.HandleFunc("POST /verify-email/resend", resendVerificationHandler(store, mailer))
-	mux.HandleFunc("POST /password-reset/request", requestPasswordResetHandler(store, mailer))
+	mux.HandleFunc("POST /verify-email/resend", resendVerificationHandler(store, mailer, encryption))
+	mux.HandleFunc("POST /password-reset/request", requestPasswordResetHandler(store, mailer, encryption))
 	mux.HandleFunc("POST /password-reset/confirm", confirmPasswordResetHandler(store))
 	mux.HandleFunc("POST /login", loginHandler(store, secret))
 	mux.HandleFunc("POST /refresh", refreshHandler(store, secret))
@@ -95,7 +102,7 @@ func main() {
 	log.Fatal(server.ListenAndServe())
 }
 
-func registerHandler(store *Store, mailer *Mailer) http.HandlerFunc {
+func registerHandler(store *Store, mailer *Mailer, encryption *outboxCipher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input registration
 		if err := decodeJSON(w, r, &input); err != nil {
@@ -123,20 +130,15 @@ func registerHandler(store *Store, mailer *Mailer) http.HandlerFunc {
 		if err := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "user_registered"); err != nil {
 			log.Printf("record registration audit event: %v", err)
 		}
-		sent := false
-		if mailer.Configured() {
-			token, tokenErr := store.IssueAccountToken(ctx, user.ID, "verify_email", 24*time.Hour)
-			if tokenErr == nil {
-				if mailErr := mailer.SendVerification(user.Email, token); mailErr == nil {
-					sent = true
-				} else {
-					log.Printf("send verification email: %v", mailErr)
-				}
+		queued := false
+		if mailer.Configured() && encryption != nil {
+			if queueErr := store.IssueAccountTokenAndQueueEmail(ctx, user.ID, user.Email, "verify_email", 24*time.Hour, encryption); queueErr == nil {
+				queued = true
 			} else {
-				log.Printf("create verification token: %v", tokenErr)
+				log.Printf("queue verification email: %v", queueErr)
 			}
 		}
-		writeJSON(w, http.StatusCreated, map[string]interface{}{"user": user, "verification_email_sent": sent, "message": "account created; verify your email before signing in"})
+		writeJSON(w, http.StatusCreated, map[string]interface{}{"user": user, "verification_email_queued": queued, "message": "account created; verify your email before signing in"})
 	}
 }
 
@@ -161,7 +163,7 @@ func verifyEmailHandler(store *Store) http.HandlerFunc {
 	}
 }
 
-func resendVerificationHandler(store *Store, mailer *Mailer) http.HandlerFunc {
+func resendVerificationHandler(store *Store, mailer *Mailer, encryption *outboxCipher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input emailRequest
 		if err := decodeJSON(w, r, &input); err != nil || !emailPattern.MatchString(input.Email) {
@@ -171,19 +173,16 @@ func resendVerificationHandler(store *Store, mailer *Mailer) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		user, err := store.FindUserByEmail(ctx, input.Email)
-		if err == nil && !user.EmailVerified && mailer.Configured() {
-			token, tokenErr := store.IssueAccountToken(ctx, user.ID, "verify_email", 24*time.Hour)
-			if tokenErr == nil {
-				if mailErr := mailer.SendVerification(user.Email, token); mailErr != nil {
-					log.Printf("send verification email: %v", mailErr)
-				}
+		if err == nil && !user.EmailVerified && mailer.Configured() && encryption != nil {
+			if queueErr := store.IssueAccountTokenAndQueueEmail(ctx, user.ID, user.Email, "verify_email", 24*time.Hour, encryption); queueErr != nil {
+				log.Printf("queue verification email: %v", queueErr)
 			}
 		}
 		writeJSON(w, http.StatusAccepted, map[string]string{"message": "if the account exists and needs verification, an email will be sent"})
 	}
 }
 
-func requestPasswordResetHandler(store *Store, mailer *Mailer) http.HandlerFunc {
+func requestPasswordResetHandler(store *Store, mailer *Mailer, encryption *outboxCipher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input emailRequest
 		if err := decodeJSON(w, r, &input); err != nil || !emailPattern.MatchString(input.Email) {
@@ -193,14 +192,11 @@ func requestPasswordResetHandler(store *Store, mailer *Mailer) http.HandlerFunc 
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		user, err := store.FindUserByEmail(ctx, input.Email)
-		if err == nil && user.EmailVerified && mailer.Configured() {
-			token, tokenErr := store.IssueAccountToken(ctx, user.ID, "password_reset", time.Hour)
-			if tokenErr == nil {
-				if mailErr := mailer.SendPasswordReset(user.Email, token); mailErr != nil {
-					log.Printf("send password reset email: %v", mailErr)
-				} else if auditErr := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "password_reset_requested"); auditErr != nil {
-					log.Printf("record password reset request: %v", auditErr)
-				}
+		if err == nil && user.EmailVerified && mailer.Configured() && encryption != nil {
+			if queueErr := store.IssueAccountTokenAndQueueEmail(ctx, user.ID, user.Email, "password_reset", time.Hour, encryption); queueErr != nil {
+				log.Printf("queue password reset email: %v", queueErr)
+			} else if auditErr := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "password_reset_requested"); auditErr != nil {
+				log.Printf("record password reset request: %v", auditErr)
 			}
 		}
 		writeJSON(w, http.StatusAccepted, map[string]string{"message": "if an eligible account exists, password reset instructions will be sent"})
