@@ -10,11 +10,11 @@ import (
 )
 
 type Mailer struct {
-	host string
-	port string
-	from string
-	user string
-	pass string
+	host    string
+	port    string
+	from    string
+	user    string
+	pass    string
 	baseURL string
 }
 
