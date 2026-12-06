@@ -146,6 +146,9 @@ FROM users WHERE email = lower($1)
 	if !user.EmailVerified {
 		return User{}, errors.New("email verification required")
 	}
+	if !user.EmailVerified {
+		return User{}, errors.New("email verification required")
+	}
 	return user, nil
 }
 
@@ -153,7 +156,7 @@ func (s *Store) GetUser(ctx context.Context, email string) (User, error) {
 	var user User
 	err := s.pool.QueryRow(ctx, `
 SELECT id, name, email, role, is_active, email_verified, created_at FROM users WHERE email = lower($1) AND is_active = TRUE AND email_verified = TRUE
-`, email).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
+`, email).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.EmailVerified, &user.CreatedAt)
 	return user, err
 }
 
@@ -234,7 +237,7 @@ FROM users ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2
 	users := make([]User, 0)
 	for rows.Next() {
 		var user User
-		if err := rows.Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt); err != nil {
+		if err := rows.Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.EmailVerified, &user.CreatedAt); err != nil {
 			return nil, err
 		}
 		users = append(users, user)
@@ -248,7 +251,7 @@ func (s *Store) UpdateUserRole(ctx context.Context, id int64, role string) (User
 UPDATE users SET role = $2, updated_at = NOW()
 WHERE id = $1
 RETURNING id, name, email, role, is_active, email_verified, created_at
-`, id, role).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
+`, id, role).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.EmailVerified, &user.CreatedAt)
 	return user, err
 }
 
@@ -257,8 +260,8 @@ func (s *Store) UpdateUserStatus(ctx context.Context, id int64, active bool) (Us
 	err := s.pool.QueryRow(ctx, `
 UPDATE users SET is_active = $2, updated_at = NOW()
 WHERE id = $1
-RETURNING id, name, email, role, is_active, created_at
-`, id, active).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
+RETURNING id, name, email, role, is_active, email_verified, created_at
+`, id, active).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.EmailVerified, &user.CreatedAt)
 	return user, err
 }
 
