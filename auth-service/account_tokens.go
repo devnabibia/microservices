@@ -117,4 +117,3 @@ FROM users WHERE email = lower($1) AND is_active = TRUE
 `, email).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.EmailVerified, &user.CreatedAt)
 	return user, err
 }
-
