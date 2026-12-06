@@ -1,0 +1,36 @@
+name: Go CI
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [auth-service, user-service]
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23.x"
+          cache: true
+          cache-dependency-path: ${{ matrix.service }}/go.mod
+      - name: Format check
+        run: |
+          test -z "$(gofmt -l .)"
+      - name: Test
+        run: go test -race -cover ./...
+      - name: Build
+        run: go build ./...
