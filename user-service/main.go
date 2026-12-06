@@ -17,6 +17,11 @@ type apiError struct {
 }
 
 func main() {
+	internalToken := os.Getenv("AUTH_INTERNAL_TOKEN")
+	if len(internalToken) < 32 {
+		log.Fatal("AUTH_INTERNAL_TOKEN must contain at least 32 characters")
+	}
+
 	authURL := strings.TrimRight(os.Getenv("AUTH_SERVICE_URL"), "/")
 	if authURL == "" {
 		authURL = "http://localhost:8081"
@@ -35,9 +40,13 @@ func main() {
 	mux.HandleFunc("GET /health/live", livenessHandler("user-service"))
 	ready := readinessHandler("user-service", func(ctx context.Context) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, authURL+"/health/ready", nil)
+		if err == nil {
+			req.Header.Set("X-Internal-Auth", internalToken)
+		}
 		if err != nil {
 			return err
 		}
+		req.Header.Set("X-Internal-Auth", internalToken)
 		resp, err := client.Do(req)
 		if err != nil {
 			return err
