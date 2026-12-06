@@ -275,3 +275,8 @@ The repository includes Bash and Windows PowerShell scripts:
 Backups use PostgreSQL's custom dump format and include a SHA-256 checksum sidecar. By default, scripts require GPG public-key encryption through `BACKUP_ENCRYPTION_RECIPIENT`; import and trust the recipient public key on the machine creating backups. For local development only, set `REQUIRE_ENCRYPTION=0` to create an unencrypted dump. Keep backups outside source control and store copies off the machine hosting PostgreSQL.
 
 Restore is destructive: it stops the application services, restores the database with `pg_restore --clean` in a single transaction, and starts the services again after a successful restore. It requires the explicit `CONFIRM_RESTORE=YES` acknowledgement. Test restores against a separate environment regularly; a backup is not proven usable until restoration has been verified. Keep the GPG private key and database encryption secrets in a separate secure location. These scripts assume the default Compose service names and database name/user (`database`, `microservices`).
+
+
+## Operations runbook
+
+See [docs/OPERATIONS.md](docs/OPERATIONS.md) for startup, health checks, administrator bootstrap, database migrations, email delivery, backup/restore, scaling limitations, and the production release checklist.
