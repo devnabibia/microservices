@@ -186,3 +186,10 @@ Verification and password-reset emails are written to PostgreSQL's `email_outbox
 ## Graceful shutdown
 
 Both HTTP services handle `SIGINT` and `SIGTERM`, stop accepting new requests, and allow active requests to finish within a 15-second shutdown window. The Auth Service then cancels and waits for its email outbox worker before closing the PostgreSQL pool. An in-flight SMTP attempt is bounded by the mailer's 10-second network deadline; unfinished outbox jobs remain claimable after their lease expires.
+
+
+## Metrics and request correlation
+
+The User Service records Prometheus text-format request counters and latency histograms with bounded labels (HTTP method and status). Enable `GET /metrics` by setting a strong `METRICS_TOKEN` in `.env`; scrape it with an `Authorization: Bearer <METRICS_TOKEN>` header. When the token is unset, the endpoint returns `404` rather than exposing operational data publicly.
+
+The gateway generates or validates an `X-Request-ID` for each request, returns it to the caller, and forwards it to the private Auth Service. The Auth Service preserves the same ID in its response. Request IDs are limited to safe ASCII characters and 64 characters to prevent header injection. Do not use request IDs as authentication credentials.
