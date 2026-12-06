@@ -64,6 +64,9 @@ func TestRateLimitMiddlewareLimitsLoginWithoutBlockingHealth(t *testing.T) {
 	if recorder.Code != http.StatusTooManyRequests {
 		t.Fatalf("login status = %d, want %d", recorder.Code, http.StatusTooManyRequests)
 	}
+	if got := recorder.Header().Get("Retry-After"); got != "5" {
+		t.Fatalf("login Retry-After = %q, want 5", got)
+	}
 	health := httptest.NewRecorder()
 	handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/health/live", nil))
 	if health.Code != http.StatusNoContent {
