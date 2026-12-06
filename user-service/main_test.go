@@ -111,7 +111,6 @@ func TestSecurityHeadersAreSet(t *testing.T) {
 	}
 }
 
-
 func TestUserSessionProxyMapsGatewayPathAndForwardsAuthorization(t *testing.T) {
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/sessions/123" || r.Method != http.MethodDelete {
