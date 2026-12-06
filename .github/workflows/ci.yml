@@ -12,6 +12,22 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: microservices
+          POSTGRES_PASSWORD: test-password
+          POSTGRES_DB: microservices
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U microservices -d microservices"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://microservices:test-password@localhost:5432/microservices?sslmode=disable
     strategy:
       matrix:
         service: [auth-service, user-service]
@@ -27,7 +43,7 @@ jobs:
           go-version: "1.23.x"
           cache: true
           cache-dependency-path: ${{ matrix.service }}/go.mod
-      - name: Download dependencies
+      - name: Resolve dependencies
         run: go mod tidy
       - name: Format check
         run: test -z "$(gofmt -l .)"
