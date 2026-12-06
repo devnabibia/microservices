@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -100,6 +101,9 @@ func updateUserRoleHandler(store *Store) http.HandlerFunc {
 			}
 			return
 		}
+		if err := store.RecordAuditEvent(ctx, &actor.ID, &user.ID, "user_role_updated"); err != nil {
+			log.Printf("record admin role audit event: %v", err)
+		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"user": user})
 	}
 }
@@ -133,6 +137,9 @@ func updateUserStatusHandler(store *Store) http.HandlerFunc {
 				writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not update account status"})
 			}
 			return
+		}
+		if err := store.RecordAuditEvent(ctx, &actor.ID, &user.ID, "user_status_updated"); err != nil {
+			log.Printf("record admin status audit event: %v", err)
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"user": user})
 	}
