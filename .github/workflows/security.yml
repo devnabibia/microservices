@@ -31,5 +31,7 @@ jobs:
           go-version: "1.26.x"
           cache: true
           cache-dependency-path: ${{ matrix.service }}/go.mod
+      - name: Resolve module dependencies
+        run: go mod tidy
       - name: Check dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
