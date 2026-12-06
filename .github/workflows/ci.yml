@@ -102,3 +102,12 @@ jobs:
       - name: Stop stack
         if: always()
         run: docker compose down --volumes
+
+
+  script-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Validate Bash script syntax
+        run: bash -n scripts/backup-db.sh scripts/restore-db.sh
