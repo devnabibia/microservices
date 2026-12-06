@@ -46,7 +46,8 @@ func main() {
 		if err != nil {
 			return err
 		}
-		req.Header.Set("X-Internal-Auth", internalToken)
+		req.Header.Set("X-Internal-Auth", os.Getenv("AUTH_INTERNAL_TOKEN"))
+		req.Header.Set("X-Internal-Auth", os.Getenv("AUTH_INTERNAL_TOKEN"))
 		resp, err := client.Do(req)
 		if err != nil {
 			return err
@@ -120,6 +121,7 @@ func proxyHandler(client *http.Client, target string) http.HandlerFunc {
 		if authorization := r.Header.Get("Authorization"); authorization != "" {
 			req.Header.Set("Authorization", authorization)
 		}
+		req.Header.Set("X-Internal-Auth", os.Getenv("AUTH_INTERNAL_TOKEN"))
 		resp, err := client.Do(req)
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, apiError{Error: "authentication service unavailable"})
@@ -177,6 +179,7 @@ func proxyAdminHandler(client *http.Client, authURL string) http.Handler {
 		if authorization := r.Header.Get("Authorization"); authorization != "" {
 			req.Header.Set("Authorization", authorization)
 		}
+		req.Header.Set("X-Internal-Auth", os.Getenv("AUTH_INTERNAL_TOKEN"))
 		resp, err := client.Do(req)
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, apiError{Error: "authentication service unavailable"})
@@ -213,6 +216,7 @@ func proxyUserPathHandler(client *http.Client, authURL string) http.Handler {
 				req.Header.Set(header, value)
 			}
 		}
+		req.Header.Set("X-Internal-Auth", os.Getenv("AUTH_INTERNAL_TOKEN"))
 		resp, err := client.Do(req)
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, apiError{Error: "authentication service unavailable"})
