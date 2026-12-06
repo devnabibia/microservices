@@ -3,6 +3,7 @@ package main
 import (
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -68,17 +69,58 @@ func (l *rateLimiter) allow(key string, now time.Time) bool {
 	return true
 }
 
+type rateLimitPolicy struct {
+	name     string
+	capacity int
+	perSec   float64
+}
+
+func policyForRequest(method, path string) rateLimitPolicy {
+	switch method + " " + path {
+	case "POST /user/login":
+		return rateLimitPolicy{name: "login", capacity: 10, perSec: 0.2}
+	case "POST /user/register":
+		return rateLimitPolicy{name: "register", capacity: 5, perSec: 0.05}
+	case "POST /user/verify-email/resend", "POST /user/password-reset/request":
+		return rateLimitPolicy{name: "recovery", capacity: 3, perSec: 0.05}
+	case "POST /user/password-reset/confirm":
+		return rateLimitPolicy{name: "reset-confirm", capacity: 5, perSec: 0.1}
+	case "POST /user/refresh":
+		return rateLimitPolicy{name: "refresh", capacity: 20, perSec: 0.5}
+	}
+	if strings.HasPrefix(path, "/admin/") {
+		return rateLimitPolicy{name: "admin", capacity: 30, perSec: 1}
+	}
+	return rateLimitPolicy{name: "default", capacity: 60, perSec: 5}
+}
+
+func remoteClientIP(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	if remoteAddr == "" {
+		return "unknown"
+	}
+	return remoteAddr
+}
+
 func rateLimitMiddleware(next http.Handler) http.Handler {
-	limiter := newRateLimiter(30, 2)
+	limiters := make(map[string]*rateLimiter)
+	var mu sync.Mutex
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil || host == "" {
-			host = r.RemoteAddr
+		policy := policyForRequest(r.Method, r.URL.Path)
+		mu.Lock()
+		limiter := limiters[policy.name]
+		if limiter == nil {
+			limiter = newRateLimiter(policy.capacity, policy.perSec)
+			limiters[policy.name] = limiter
 		}
-		if host == "" {
-			host = "unknown"
-		}
-		if !limiter.allow(host, time.Now()) {
+		mu.Unlock()
+
+		key := remoteClientIP(r.RemoteAddr) + "|" + policy.name
+		if !limiter.allow(key, time.Now()) {
 			w.Header().Set("Retry-After", "1")
 			writeJSON(w, http.StatusTooManyRequests, apiError{Error: "too many requests; try again shortly"})
 			return
