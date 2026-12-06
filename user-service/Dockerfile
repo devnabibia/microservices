@@ -1,16 +1,12 @@
-# Use the official Golang image as the base image
-FROM golang:1.20-alpine
-# Set the Current Working Directory inside the container
-WORKDIR /app
-# Copy go.mod and go.sum files
+FROM golang:1.23-alpine AS build
+WORKDIR /src
 COPY go.mod ./
-# Install dependencies
-RUN go mod download
-# Copy the source code
 COPY . .
-# Build the Go app
-RUN go build -o user-service .
-# Expose port 8080 to the outside world
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/user-service .
+
+FROM gcr.io/distroless/static-debian12:nonroot
+WORKDIR /
+COPY --from=build /out/user-service /user-service
 EXPOSE 8080
-# Command to run the executable
-CMD ["./user-service"]
+USER nonroot:nonroot
+ENTRYPOINT ["/user-service"]
