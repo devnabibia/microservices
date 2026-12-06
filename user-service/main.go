@@ -47,7 +47,6 @@ func main() {
 			return err
 		}
 		req.Header.Set("X-Internal-Auth", os.Getenv("AUTH_INTERNAL_TOKEN"))
-		req.Header.Set("X-Internal-Auth", os.Getenv("AUTH_INTERNAL_TOKEN"))
 		resp, err := client.Do(req)
 		if err != nil {
 			return err
