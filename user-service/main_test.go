@@ -110,3 +110,31 @@ func TestSecurityHeadersAreSet(t *testing.T) {
 		}
 	}
 }
+
+func TestUserSessionProxyMapsGatewayPathAndForwardsAuthorization(t *testing.T) {
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sessions/123" || r.Method != http.MethodDelete {
+			t.Fatalf("unexpected forwarded request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer user-token" {
+			t.Fatal("authorization header was not forwarded")
+		}
+		if r.Header.Get("X-Request-ID") != "session-trace-123" {
+			t.Fatal("request ID was not forwarded")
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"message":"session revoked"}`))
+	}))
+	defer auth.Close()
+
+	handler := proxyUserPathHandler(&http.Client{Timeout: time.Second}, auth.URL)
+	req := httptest.NewRequest(http.MethodDelete, "/user/sessions/123", nil)
+	req.Header.Set("Authorization", "Bearer user-token")
+	req.Header.Set("X-Request-ID", "session-trace-123")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "session revoked") {
+		t.Fatalf("unexpected response: %d %s", recorder.Code, recorder.Body.String())
+	}
+}

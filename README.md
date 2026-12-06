@@ -104,6 +104,31 @@ GET /user/verify
 Authorization: Bearer <access_token>
 ```
 
+### Manage signed-in sessions
+
+List the active refresh-token sessions belonging to the authenticated account. The response exposes only session IDs and timestamps, never refresh tokens or token hashes.
+
+```http
+GET /user/sessions
+Authorization: Bearer <access_token>
+```
+
+Revoke one of your own sessions:
+
+```http
+DELETE /user/sessions/{session_id}
+Authorization: Bearer <access_token>
+```
+
+Revoke every active session on the account (including the session used to make the request):
+
+```http
+POST /user/sessions/revoke-all
+Authorization: Bearer <access_token>
+```
+
+After revoking all sessions, sign in again on devices you still use. Session IDs are scoped to the authenticated user; another account cannot revoke or inspect them.
+
 ## Administrator user management
 
 Public registration always creates an active `user` account. It never accepts a role or account status from the caller.

@@ -53,6 +53,9 @@ func main() {
 	mux.HandleFunc("POST /user/login", proxyHandler(client, authURL+"/login"))
 	mux.HandleFunc("POST /user/refresh", proxyHandler(client, authURL+"/refresh"))
 	mux.HandleFunc("POST /user/logout", proxyHandler(client, authURL+"/logout"))
+	mux.Handle("GET /user/sessions", proxyUserPathHandler(client, authURL))
+	mux.Handle("DELETE /user/sessions/{id}", proxyUserPathHandler(client, authURL))
+	mux.Handle("POST /user/sessions/revoke-all", proxyUserPathHandler(client, authURL))
 	mux.HandleFunc("GET /user/verify", proxyHandler(client, authURL+"/verify"))
 	mux.HandleFunc("GET /user/me", proxyHandler(client, authURL+"/me"))
 	mux.Handle("GET /admin/users", proxyAdminHandler(client, authURL))
@@ -154,6 +157,42 @@ func proxyAdminHandler(client *http.Client, authURL string) http.Handler {
 		}
 		if authorization := r.Header.Get("Authorization"); authorization != "" {
 			req.Header.Set("Authorization", authorization)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, apiError{Error: "authentication service unavailable"})
+			return
+		}
+		defer resp.Body.Close()
+		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, io.LimitReader(resp.Body, 1<<20))
+	})
+}
+
+func proxyUserPathHandler(client *http.Client, authURL string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/user")
+		target := strings.TrimRight(authURL, "/") + path
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		var body io.Reader
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+			defer r.Body.Close()
+			body = r.Body
+		}
+		req, err := http.NewRequestWithContext(r.Context(), r.Method, target, body)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not create auth request"})
+			return
+		}
+		for _, header := range []string{"Content-Type", "Authorization", "X-Request-ID"} {
+			if value := r.Header.Get(header); value != "" {
+				req.Header.Set(header, value)
+			}
 		}
 		resp, err := client.Do(req)
 		if err != nil {
