@@ -92,6 +92,9 @@ func proxyHandler(client *http.Client, target string) http.HandlerFunc {
 		if contentType := r.Header.Get("Content-Type"); contentType != "" {
 			req.Header.Set("Content-Type", contentType)
 		}
+		if requestID := r.Header.Get("X-Request-ID"); requestID != "" {
+			req.Header.Set("X-Request-ID", requestID)
+		}
 		if authorization := r.Header.Get("Authorization"); authorization != "" {
 			req.Header.Set("Authorization", authorization)
 		}
@@ -145,6 +148,9 @@ func proxyAdminHandler(client *http.Client, authURL string) http.Handler {
 		}
 		if contentType := r.Header.Get("Content-Type"); contentType != "" {
 			req.Header.Set("Content-Type", contentType)
+		}
+		if requestID := r.Header.Get("X-Request-ID"); requestID != "" {
+			req.Header.Set("X-Request-ID", requestID)
 		}
 		if authorization := r.Header.Get("Authorization"); authorization != "" {
 			req.Header.Set("Authorization", authorization)
