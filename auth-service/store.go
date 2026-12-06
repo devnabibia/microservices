@@ -110,6 +110,8 @@ FROM users WHERE email = lower($1)
 `, strings.TrimSpace(email)).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.CreatedAt, &encodedHash, &encodedSalt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			// Spend comparable CPU for unknown emails to reduce account-enumeration timing differences.
+			_ = derivePassword(password, []byte("microservices-dummy-salt"))
 			return User{}, errors.New("invalid credentials")
 		}
 		return User{}, err
