@@ -27,7 +27,7 @@ func TestPostgresUserAndRefreshTokenLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Register() error = %v", err)
 	}
-	if user.Email != email || user.Role != "user" {
+	if user.Email != email || user.Role != "user" || !user.IsActive {
 		t.Fatalf("unexpected registered user: %#v", user)
 	}
 
@@ -56,5 +56,31 @@ func TestPostgresUserAndRefreshTokenLifecycle(t *testing.T) {
 	}
 	if _, _, err := store.RotateRefreshToken(ctx, nextRefresh, time.Hour); err == nil {
 		t.Fatal("expected revoked refresh token to be rejected")
+	}
+
+	admin, err := store.UpdateUserRole(ctx, user.ID, "admin")
+	if err != nil || admin.Role != "admin" {
+		t.Fatalf("UpdateUserRole() = %#v, %v", admin, err)
+	}
+	users, err := store.ListUsers(ctx, 10, 0)
+	if err != nil || len(users) == 0 {
+		t.Fatalf("ListUsers() = %d users, %v", len(users), err)
+	}
+	disabled, err := store.UpdateUserStatus(ctx, user.ID, false)
+	if err != nil || disabled.IsActive {
+		t.Fatalf("UpdateUserStatus() = %#v, %v", disabled, err)
+	}
+	if _, err := store.Authenticate(ctx, email, "a-long-integration-password"); err == nil {
+		t.Fatal("expected disabled account login to be rejected")
+	}
+	if _, err := store.GetUser(ctx, email); err == nil {
+		t.Fatal("expected disabled account lookup to be rejected")
+	}
+	disabledRefresh, err := store.CreateRefreshToken(ctx, user.ID, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateRefreshToken() for disabled user: %v", err)
+	}
+	if _, _, err := store.RotateRefreshToken(ctx, disabledRefresh, time.Hour); err == nil {
+		t.Fatal("expected disabled account refresh to be rejected")
 	}
 }
