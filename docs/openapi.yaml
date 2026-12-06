@@ -52,6 +52,8 @@ paths:
       tags: [Operations]
       summary: Prometheus metrics
       description: Returns 404 when METRICS_TOKEN is not configured. Requires the metrics bearer token when enabled.
+      security:
+        - metricsBearerAuth: []
       responses:
         '200':
           description: Prometheus text exposition
@@ -431,6 +433,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    metricsBearerAuth:
+      type: http
+      scheme: bearer
+      description: Opaque METRICS_TOKEN configured on the User Service
   responses:
     BadRequest:
       description: Request validation failed
@@ -509,7 +515,6 @@ components:
           type: string
         refresh_token:
           type: string
-          writeOnly: true
         token_type:
           type: string
           const: Bearer
