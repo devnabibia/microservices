@@ -43,3 +43,27 @@ func TestProxyMapsUnavailableServiceToBadGateway(t *testing.T) {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadGateway)
 	}
 }
+
+func TestAdminProxyPreservesPathQueryAndMethod(t *testing.T) {
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/admin/users/42/role" || r.URL.Query().Get("source") != "test" || r.Method != http.MethodPatch {
+			t.Fatalf("unexpected forwarded request: %s %s", r.Method, r.URL.String())
+		}
+		if r.Header.Get("Authorization") != "Bearer admin-token" {
+			t.Fatal("authorization header was not forwarded")
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer auth.Close()
+
+	handler := proxyAdminHandler(&http.Client{Timeout: time.Second}, auth.URL)
+	req := httptest.NewRequest(http.MethodPatch, "/admin/users/42/role?source=test", strings.NewReader(`{"role":"admin"}`))
+	req.Header.Set("Authorization", "Bearer admin-token")
+	req.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"ok":true`) {
+		t.Fatalf("unexpected response: %d %s", recorder.Code, recorder.Body.String())
+	}
+}

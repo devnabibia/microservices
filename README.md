@@ -102,6 +102,31 @@ GET /user/verify
 Authorization: Bearer <access_token>
 ```
 
+## Administrator user management
+
+Public registration always creates an active `user` account. It never accepts a role or account status from the caller.
+
+The Auth Service exposes these administrator-only endpoints through the User Service gateway:
+
+- `GET /admin/users?limit=50&offset=0` — list accounts (maximum page size 100).
+- `PATCH /admin/users/{id}/role` with `{"role":"admin"}` or `{"role":"user"}` — change a role.
+- `PATCH /admin/users/{id}/status` with `{"active":false}` or `{"active":true}` — disable or reactivate an account.
+
+Send an access token in the `Authorization: Bearer <access_token>` header. The Auth Service loads the current account role and status from PostgreSQL for every administrator request; role values in client requests or JWT claims are not trusted. Ordinary users receive HTTP `403`; missing, expired, or disabled accounts receive HTTP `401`. An administrator cannot remove their own administrator role or deactivate their own account through these endpoints.
+
+### Initial administrator bootstrap
+
+For a fresh deployment, register the intended administrator normally, then promote that account once using a trusted database administrator connection. For example, from the PostgreSQL container:
+
+```sql
+UPDATE users SET role = 'admin', updated_at = NOW()
+WHERE email = lower('admin@example.com');
+```
+
+Replace the email with the exact account you registered. Run this only through a trusted database administration channel; never expose database credentials or an unauthenticated role-promotion endpoint.
+
+Disabling an account blocks future logins, refresh-token rotation, profile lookups, token verification, and administrator access. Existing access tokens are rejected on the next database-backed verification or protected request.
+
 ## Tests
 
 ```sh
@@ -121,4 +146,4 @@ This limiter is process-local. It protects a single instance from basic bursts, 
 
 Passwords are stored with salted PBKDF2-HMAC-SHA256 (310,000 iterations). Refresh tokens are random, stored only as SHA-256 hashes, and rotated transactionally. JWT signing uses HS256 and requires a secret of at least 32 characters.
 
-Before production use, add TLS at ingress, request rate limiting and login throttling, account recovery and email verification, audit logging, automated database backups, secret rotation, and versioned database migrations. The initial schema is created idempotently at startup; a dedicated migration tool is recommended as the schema evolves. Role assignment is not exposed through public registration.
+Before production use, add TLS at ingress, shared rate limiting across replicas, route-specific login throttling, account recovery and email verification, audit logging, automated database backups, secret rotation, and versioned database migrations. The initial schema is created idempotently at startup; a dedicated migration tool is recommended as the schema evolves. Role assignment is not exposed through public registration.
