@@ -432,7 +432,6 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-
 // internalAuthMiddleware prevents direct public access to authentication and account
 // operations when the service is deployed behind a public hosting ingress. Only
 // liveness/readiness probes are exempt; all business routes require the gateway token.
