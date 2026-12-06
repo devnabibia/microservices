@@ -27,6 +27,16 @@ type metricValue struct {
 	buckets [len(durationBounds)]uint64
 }
 
+func metricMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions:
+		return method
+	default:
+		return "OTHER"
+	}
+}
+
+
 type httpMetrics struct {
 	mu sync.Mutex
 	values map[metricKey]*metricValue
@@ -68,7 +78,7 @@ func (m *httpMetrics) middleware(next http.Handler) http.Handler {
 		started := time.Now()
 		next.ServeHTTP(recorder, r)
 		elapsed := time.Since(started).Seconds()
-		key := metricKey{method: r.Method, status: recorder.status}
+		key := metricKey{method: metricMethod(r.Method), status: recorder.status}
 		m.mu.Lock()
 		value := m.values[key]
 		if value == nil {
