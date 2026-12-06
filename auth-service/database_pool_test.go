@@ -20,8 +20,8 @@ func TestDatabasePoolSettingsDefaults(t *testing.T) {
 
 func TestDatabasePoolSettingsParseAndValidate(t *testing.T) {
 	values := map[string]string{
-		"DB_MAX_CONNS": "24",
-		"DB_MIN_CONNS": "0",
+		"DB_MAX_CONNS":         "24",
+		"DB_MIN_CONNS":         "0",
 		"DB_MAX_CONN_LIFETIME": "2h",
 		"DB_MAX_CONN_IDLE_TIME": "20m",
 	}
