@@ -147,7 +147,7 @@ This limiter is process-local. It protects a single instance from basic bursts, 
 
 Passwords are stored with salted PBKDF2-HMAC-SHA256 (310,000 iterations). Refresh tokens are random, stored only as SHA-256 hashes, and rotated transactionally. JWT signing uses HS256 and requires a secret of at least 32 characters.
 
-Before production use, add TLS at ingress, shared rate limiting across replicas, route-specific login throttling, account recovery and email verification, audit logging, automated database backups, secret rotation, and versioned database migrations. The initial schema is created idempotently at startup; a dedicated migration tool is recommended as the schema evolves. Role assignment is not exposed through public registration.
+Before production use, add TLS at ingress, shared rate limiting across replicas, route-specific login throttling, automated database backups, secret rotation, and versioned database migrations. Configure and test SMTP delivery, verify the public HTTPS origin, and implement the frontend password-reset page before enabling account recovery for real users. The initial schema is created idempotently at startup; a dedicated migration tool is recommended as the schema evolves. Role assignment is not exposed through public registration.
 
 ## Email verification and password recovery
 
@@ -157,4 +157,8 @@ Request a password reset with `POST /user/password-reset/request` and JSON body 
 
 ### SMTP configuration
 
-Set these optional variables in `.env` to enable delivery: `SMTP_HOST`, `SMTP_PORT` (defaults to 587), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, and `APP_PUBLIC_URL`. The public URL should be the User Service/frontend origin used in links (for local development, `http://localhost:8080`). SMTP credentials must be kept out of source control. Without SMTP configuration, accounts are still created but remain unverified; email delivery and password reset messages cannot be sent. Configure SMTP before inviting real users. The frontend must implement the `/reset-password` page.
+Set these optional variables in `.env` to enable delivery: `SMTP_HOST`, `SMTP_PORT` (defaults to 587), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, and `APP_PUBLIC_URL`. The public URL should be the User Service/frontend origin used in links (for local development, `http://localhost:8080`). SMTP credentials must be kept out of source control. SMTP connections have a 10-second network deadline and require STARTTLS for every message; delivery is refused if the server does not support it. Use a provider/relay that supports STARTTLS. The public URL must use HTTPS, except for localhost/127.0.0.1 during development. Without SMTP configuration, accounts are still created but remain unverified; email delivery and password reset messages cannot be sent. Configure SMTP before inviting real users. The frontend must implement the `/reset-password` page.
+
+## HTTP security headers
+
+Both services send `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a restrictive `Permissions-Policy`, and an API-focused `Content-Security-Policy`. Responses containing authentication or account data are marked `Cache-Control: no-store`. The no-referrer policy prevents verification and reset tokens in query strings from being sent as referrer data to other origins.

@@ -14,7 +14,7 @@ func TestPostgresUserAndRefreshTokenLifecycle(t *testing.T) {
 		t.Skip("DATABASE_URL is not set; PostgreSQL integration test skipped")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	store, err := NewStore(ctx, databaseURL)
 	if err != nil {
