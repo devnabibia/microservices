@@ -195,6 +195,7 @@ jobs:
       - name: Validate Bash script syntax
         run: |
           bash -n scripts/backup-db.sh scripts/restore-db.sh
+          ruby scripts/validate-openapi.rb
           if CONFIRM_RESTORE=NO bash scripts/restore-db.sh /tmp/not-a-real-backup.dump; then
             echo "Restore safety confirmation was not enforced."
             exit 1
