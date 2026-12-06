@@ -22,8 +22,10 @@ func main() {
 		authURL = "http://localhost:8081"
 	}
 	client := &http.Client{Timeout: 7 * time.Second}
+	metrics := newHTTPMetrics()
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", metrics.handler)
 	mux.HandleFunc("GET /health/live", livenessHandler("user-service"))
 	ready := readinessHandler("user-service", func(ctx context.Context) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, authURL+"/health/ready", nil)
@@ -60,7 +62,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              ":8080",
-		Handler:           rateLimitMiddleware(securityHeaders(mux)),
+		Handler:           securityHeaders(requestIDMiddleware(metrics.middleware(rateLimitMiddleware(mux)))),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
