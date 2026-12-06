@@ -45,6 +45,6 @@ else
   mv "$temporary" "$output"
 fi
 
-sha256sum "$output" > "$output.sha256"
+(cd "$(dirname "$output")" && sha256sum "$(basename "$output")" > "$(basename "$output").sha256")
 echo "Database backup created: $output"
 echo "Checksum created: $output.sha256"
