@@ -45,6 +45,14 @@ func TestPostgresUserAndRefreshTokenLifecycle(t *testing.T) {
 	if _, err := store.VerifyEmail(ctx, verificationToken); err == nil {
 		t.Fatal("expected verification token reuse to be rejected")
 	}
+	expiredToken, err := store.IssueAccountToken(ctx, user.ID, "verify_email", time.Nanosecond)
+	if err != nil {
+		t.Fatalf("IssueAccountToken(expired) error = %v", err)
+	}
+	time.Sleep(time.Millisecond)
+	if _, err := store.VerifyEmail(ctx, expiredToken); err == nil {
+		t.Fatal("expected expired verification token to be rejected")
+	}
 	authenticated, err := store.Authenticate(ctx, email, "a-long-integration-password")
 	if err != nil || authenticated.ID != user.ID {
 		t.Fatalf("Authenticate() = %#v, %v", authenticated, err)
@@ -87,6 +95,10 @@ func TestPostgresUserAndRefreshTokenLifecycle(t *testing.T) {
 	if err != nil || len(events) == 0 || events[0].Action != "test_admin_action" {
 		t.Fatalf("ListAuditEvents() = %#v, %v", events, err)
 	}
+	sessionBeforeReset, err := store.CreateRefreshToken(ctx, user.ID, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateRefreshToken(before reset) error = %v", err)
+	}
 	resetToken, err := store.IssueAccountToken(ctx, user.ID, "password_reset", time.Hour)
 	if err != nil {
 		t.Fatalf("IssueAccountToken(password_reset) error = %v", err)
@@ -102,6 +114,9 @@ func TestPostgresUserAndRefreshTokenLifecycle(t *testing.T) {
 	}
 	if _, err := store.Authenticate(ctx, email, "a-new-integration-password"); err != nil {
 		t.Fatalf("new password should authenticate: %v", err)
+	}
+	if _, _, err := store.RotateRefreshToken(ctx, sessionBeforeReset, time.Hour); err == nil {
+		t.Fatal("expected password reset to revoke all existing refresh sessions")
 	}
 
 	disabled, err := store.UpdateUserStatus(ctx, user.ID, false)
