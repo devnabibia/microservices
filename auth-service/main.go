@@ -94,6 +94,7 @@ func main() {
 	mux.HandleFunc("POST /verify-email/resend", resendVerificationHandler(store, mailer, encryption))
 	mux.HandleFunc("POST /password-reset/request", requestPasswordResetHandler(store, mailer, encryption))
 	mux.HandleFunc("POST /password-reset/confirm", confirmPasswordResetHandler(store))
+	mux.HandleFunc("POST /password/change", changePasswordHandler(store, secret))
 	mux.HandleFunc("POST /login", loginHandler(store, secret))
 	mux.HandleFunc("POST /refresh", refreshHandler(store, secret))
 	mux.HandleFunc("POST /logout", logoutHandler(store))
