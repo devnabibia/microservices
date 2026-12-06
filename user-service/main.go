@@ -32,6 +32,7 @@ func main() {
 	mux.HandleFunc("GET /user/verify", proxyHandler(client, authURL+"/verify"))
 	mux.HandleFunc("GET /user/me", proxyHandler(client, authURL+"/me"))
 	mux.Handle("GET /admin/users", proxyAdminHandler(client, authURL))
+	mux.Handle("GET /admin/audit-events", proxyAdminHandler(client, authURL))
 	mux.Handle("PATCH /admin/users/{id}/role", proxyAdminHandler(client, authURL))
 	mux.Handle("PATCH /admin/users/{id}/status", proxyAdminHandler(client, authURL))
 
