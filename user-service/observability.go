@@ -22,9 +22,9 @@ type metricKey struct {
 }
 
 type metricValue struct {
-	requests uint64
+	requests    uint64
 	durationSum float64
-	buckets [len(durationBounds)]uint64
+	buckets     [len(durationBounds)]uint64
 }
 
 func metricMethod(method string) string {
@@ -36,9 +36,8 @@ func metricMethod(method string) string {
 	}
 }
 
-
 type httpMetrics struct {
-	mu sync.Mutex
+	mu     sync.Mutex
 	values map[metricKey]*metricValue
 }
 
@@ -48,7 +47,7 @@ func newHTTPMetrics() *httpMetrics {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status      int
 	wroteHeader bool
 }
 
