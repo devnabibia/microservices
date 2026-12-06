@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func adminOnly(store *Store, secret string, next http.Handler) http.Handler {
@@ -83,7 +85,7 @@ func updateUserRoleHandler(store *Store) http.HandlerFunc {
 		defer cancel()
 		user, err := store.UpdateUserRole(ctx, id, input.Role)
 		if err != nil {
-			if errors.Is(err, errNoUser) {
+			if errors.Is(err, pgx.ErrNoRows) {
 				writeJSON(w, http.StatusNotFound, apiError{Error: "user not found"})
 			} else {
 				writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not update user role"})
