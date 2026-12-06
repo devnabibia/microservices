@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -101,7 +102,7 @@ func verifyHandler(cfg Config) http.HandlerFunc {
 			writeJSON(w, http.StatusUnauthorized, apiError{Error: "invalid or expired token"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"valid": "true", "username": username})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"valid": true, "username": username})
 	}
 }
 
@@ -113,14 +114,15 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst interface{}) error {
 	if err := decoder.Decode(dst); err != nil {
 		return err
 	}
-	if decoder.Decode(new(interface{})) == nil {
-		return errors.New("multiple JSON values")
+	if err := decoder.Decode(new(interface{})); err != io.EOF {
+		return errors.New("request must contain exactly one JSON value")
 	}
 	return nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, value interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
