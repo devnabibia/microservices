@@ -22,6 +22,7 @@ type User struct {
 	Email     string    `json:"email"`
 	Role      string    `json:"role"`
 	IsActive  bool      `json:"is_active"`
+	EmailVerified bool `json:"email_verified"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -64,6 +65,10 @@ func (s *Store) migrate(ctx context.Context) error {
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE`,
+		`CREATE TABLE IF NOT EXISTS account_tokens (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, token_hash CHAR(64) NOT NULL UNIQUE, purpose VARCHAR(32) NOT NULL, expires_at TIMESTAMPTZ NOT NULL, consumed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+		"CREATE INDEX IF NOT EXISTS idx_account_tokens_user_purpose ON account_tokens(user_id, purpose)",
+		"CREATE INDEX IF NOT EXISTS idx_account_tokens_expiry ON account_tokens(expires_at)",
 		`CREATE TABLE IF NOT EXISTS audit_events (
 			id BIGSERIAL PRIMARY KEY,
 			actor_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
@@ -99,11 +104,11 @@ func (s *Store) Register(ctx context.Context, name, email, password string) (Use
 	hash := derivePassword(password, salt)
 	var user User
 	err := s.pool.QueryRow(ctx, `
-INSERT INTO users (name, email, password_hash, password_salt)
-VALUES ($1, lower($2), $3, $4)
-RETURNING id, name, email, role, is_active, created_at
+INSERT INTO users (name, email, password_hash, password_salt, email_verified)
+VALUES ($1, lower($2), $3, $4, FALSE)
+RETURNING id, name, email, role, is_active, email_verified, created_at
 `, strings.TrimSpace(name), strings.TrimSpace(email), base64.RawStdEncoding.EncodeToString(hash), base64.RawStdEncoding.EncodeToString(salt)).Scan(
-		&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt,
+		&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.EmailVerified, &user.CreatedAt,
 	)
 	if err != nil {
 		return User{}, err
@@ -115,7 +120,7 @@ func (s *Store) Authenticate(ctx context.Context, email, password string) (User,
 	var user User
 	var encodedHash, encodedSalt string
 	err := s.pool.QueryRow(ctx, `
-SELECT id, name, email, role, is_active, created_at, password_hash, password_salt
+SELECT id, name, email, role, is_active, email_verified, created_at, password_hash, password_salt
 FROM users WHERE email = lower($1)
 `, strings.TrimSpace(email)).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt, &encodedHash, &encodedSalt)
 	if err != nil {
@@ -138,13 +143,16 @@ FROM users WHERE email = lower($1)
 	if len(expected) != len(actual) || subtle.ConstantTimeCompare(expected, actual) != 1 || !user.IsActive {
 		return User{}, errors.New("invalid credentials")
 	}
+	if !user.EmailVerified {
+		return User{}, errors.New("email verification required")
+	}
 	return user, nil
 }
 
 func (s *Store) GetUser(ctx context.Context, email string) (User, error) {
 	var user User
 	err := s.pool.QueryRow(ctx, `
-SELECT id, name, email, role, is_active, created_at FROM users WHERE email = lower($1) AND is_active = TRUE
+SELECT id, name, email, role, is_active, email_verified, created_at FROM users WHERE email = lower($1) AND is_active = TRUE AND email_verified = TRUE
 `, email).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
 	return user, err
 }
@@ -177,9 +185,9 @@ func (s *Store) RotateRefreshToken(ctx context.Context, token string, ttl time.D
 	var tokenID int64
 	var expiresAt time.Time
 	err = tx.QueryRow(ctx, `
-SELECT rt.id, rt.expires_at, u.id, u.name, u.email, u.role, u.is_active, u.created_at
+SELECT rt.id, rt.expires_at, u.id, u.name, u.email, u.role, u.is_active, u.email_verified, u.created_at
 FROM refresh_tokens rt JOIN users u ON u.id = rt.user_id
-WHERE rt.token_hash = $1 AND rt.revoked_at IS NULL AND u.is_active = TRUE
+WHERE rt.token_hash = $1 AND rt.revoked_at IS NULL AND u.is_active = TRUE AND u.email_verified = TRUE
 FOR UPDATE OF rt
 `, fmt.Sprintf("%x", hash)).Scan(&tokenID, &expiresAt, &user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
 	if err != nil {
@@ -216,7 +224,7 @@ func (s *Store) RevokeRefreshToken(ctx context.Context, token string) error {
 
 func (s *Store) ListUsers(ctx context.Context, limit, offset int) ([]User, error) {
 	rows, err := s.pool.Query(ctx, `
-SELECT id, name, email, role, is_active, created_at
+SELECT id, name, email, role, is_active, email_verified, created_at
 FROM users ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2
 `, limit, offset)
 	if err != nil {
@@ -239,7 +247,7 @@ func (s *Store) UpdateUserRole(ctx context.Context, id int64, role string) (User
 	err := s.pool.QueryRow(ctx, `
 UPDATE users SET role = $2, updated_at = NOW()
 WHERE id = $1
-RETURNING id, name, email, role, is_active, created_at
+RETURNING id, name, email, role, is_active, email_verified, created_at
 `, id, role).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
 	return user, err
 }
