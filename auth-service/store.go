@@ -93,9 +93,9 @@ func (s *Store) Register(ctx context.Context, name, email, password string) (Use
 	err := s.pool.QueryRow(ctx, `
 INSERT INTO users (name, email, password_hash, password_salt)
 VALUES ($1, lower($2), $3, $4)
-RETURNING id, name, email, role, created_at
+RETURNING id, name, email, role, is_active, created_at
 `, strings.TrimSpace(name), strings.TrimSpace(email), base64.RawStdEncoding.EncodeToString(hash), base64.RawStdEncoding.EncodeToString(salt)).Scan(
-		&user.ID, &user.Name, &user.Email, &user.Role, &user.CreatedAt,
+		&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt,
 	)
 	if err != nil {
 		return User{}, err
@@ -204,6 +204,47 @@ func (s *Store) RevokeRefreshToken(ctx context.Context, token string) error {
 	hash := sha256.Sum256([]byte(token))
 	_, err := s.pool.Exec(ctx, "UPDATE refresh_tokens SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL", fmt.Sprintf("%x", hash))
 	return err
+}
+
+
+func (s *Store) ListUsers(ctx context.Context, limit, offset int) ([]User, error) {
+	rows, err := s.pool.Query(ctx, `
+SELECT id, name, email, role, is_active, created_at
+FROM users ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2
+`, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	users := make([]User, 0)
+	for rows.Next() {
+		var user User
+		if err := rows.Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt); err != nil {
+			return nil, err
+		}
+		users = append(users, user)
+	}
+	return users, rows.Err()
+}
+
+func (s *Store) UpdateUserRole(ctx context.Context, id int64, role string) (User, error) {
+	var user User
+	err := s.pool.QueryRow(ctx, `
+UPDATE users SET role = $2, updated_at = NOW()
+WHERE id = $1
+RETURNING id, name, email, role, is_active, created_at
+`, id, role).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
+	return user, err
+}
+
+func (s *Store) UpdateUserStatus(ctx context.Context, id int64, active bool) (User, error) {
+	var user User
+	err := s.pool.QueryRow(ctx, `
+UPDATE users SET is_active = $2, updated_at = NOW()
+WHERE id = $1
+RETURNING id, name, email, role, is_active, created_at
+`, id, active).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
+	return user, err
 }
 
 func derivePassword(password string, salt []byte) []byte {
