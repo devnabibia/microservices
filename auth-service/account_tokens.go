@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 )
 
 func (s *Store) IssueAccountToken(ctx context.Context, userID int64, purpose string, ttl time.Duration) (string, error) {
@@ -120,4 +119,3 @@ FROM users WHERE email = lower($1) AND is_active = TRUE
 	return user, err
 }
 
-var _ = pgx.ErrNoRows
