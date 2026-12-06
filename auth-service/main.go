@@ -62,8 +62,11 @@ func main() {
 	mux.HandleFunc("POST /login", loginHandler(store, secret))
 	mux.HandleFunc("POST /refresh", refreshHandler(store, secret))
 	mux.HandleFunc("POST /logout", logoutHandler(store))
-	mux.HandleFunc("GET /verify", verifyHandler(secret))
+	mux.HandleFunc("GET /verify", verifyHandler(store, secret))
 	mux.HandleFunc("GET /me", meHandler(store, secret))
+	mux.Handle("GET /admin/users", adminOnly(store, secret, listUsersHandler(store)))
+	mux.Handle("PATCH /admin/users/{id}/role", adminOnly(store, secret, updateUserRoleHandler(store)))
+	mux.Handle("PATCH /admin/users/{id}/status", adminOnly(store, secret, updateUserStatusHandler(store)))
 
 	server := &http.Server{
 		Addr:              ":8081",
@@ -189,14 +192,21 @@ func logoutHandler(store *Store) http.HandlerFunc {
 	}
 }
 
-func verifyHandler(secret string) http.HandlerFunc {
+func verifyHandler(store *Store, secret string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		email, err := bearerSubject(r, secret)
 		if err != nil {
 			writeJSON(w, http.StatusUnauthorized, apiError{Error: "invalid or expired access token"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]interface{}{"valid": true, "email": email})
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		user, err := store.GetUser(ctx, email)
+		if err != nil || !user.IsActive {
+			writeJSON(w, http.StatusUnauthorized, apiError{Error: "active account required"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"valid": true, "email": email, "role": user.Role})
 	}
 }
 
