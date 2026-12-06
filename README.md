@@ -36,6 +36,8 @@ The public API is available at `http://localhost:8080`. PostgreSQL and the Auth 
 
 ## API
 
+The complete endpoint contract is maintained in [`docs/openapi.yaml`](docs/openapi.yaml) (OpenAPI 3.1). You can import it into Postman, Insomnia, or an OpenAPI-compatible API client.
+
 All endpoints below are served by the User Service.
 
 ### Health and readiness
