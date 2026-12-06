@@ -1,9 +1,9 @@
 package main
 
 import (
+	"math"
 	"net"
 	"net/http"
-	"math"
 	"strconv"
 	"strings"
 	"sync"
