@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"time"
-
 )
 
 func (s *Store) IssueAccountToken(ctx context.Context, userID int64, purpose string, ttl time.Duration) (string, error) {
