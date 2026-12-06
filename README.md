@@ -64,7 +64,7 @@ Content-Type: application/json
 {"email":"dennis@example.com","password":"a-long-password"}
 ```
 
-Returns a 15-minute access token, a 30-day refresh token, and the user's profile.
+New accounts must verify their email before signing in. After verification, login returns a 15-minute access token, a 30-day refresh token, and the user's profile.
 
 ### Current profile
 
@@ -148,3 +148,13 @@ This limiter is process-local. It protects a single instance from basic bursts, 
 Passwords are stored with salted PBKDF2-HMAC-SHA256 (310,000 iterations). Refresh tokens are random, stored only as SHA-256 hashes, and rotated transactionally. JWT signing uses HS256 and requires a secret of at least 32 characters.
 
 Before production use, add TLS at ingress, shared rate limiting across replicas, route-specific login throttling, account recovery and email verification, audit logging, automated database backups, secret rotation, and versioned database migrations. The initial schema is created idempotently at startup; a dedicated migration tool is recommended as the schema evolves. Role assignment is not exposed through public registration.
+
+## Email verification and password recovery
+
+Registration creates an unverified account. When SMTP is configured, the service sends a single-use verification link that expires after 24 hours. The link calls `GET /user/verify-email?token=<verification_token>`. Request another message with `POST /user/verify-email/resend` and JSON body `{"email":"dennis@example.com"}`. The resend endpoint returns a generic response to avoid disclosing whether an account exists.
+
+Request a password reset with `POST /user/password-reset/request` and JSON body `{"email":"dennis@example.com"}`. The email links to the frontend route `/reset-password?token=...`; the frontend must collect the new password and submit `POST /user/password-reset/confirm` with `{"token":"<reset_token>","password":"a-new-long-password"}`. Reset tokens expire after one hour and are single-use. Passwords must contain 10–128 characters. A successful reset revokes all refresh sessions; the user must sign in again. Reset-request responses do not disclose whether an account exists.
+
+### SMTP configuration
+
+Set these optional variables in `.env` to enable delivery: `SMTP_HOST`, `SMTP_PORT` (defaults to 587), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, and `APP_PUBLIC_URL`. The public URL should be the User Service/frontend origin used in links (for local development, `http://localhost:8080`). SMTP credentials must be kept out of source control. Without SMTP configuration, accounts are still created but remain unverified; email delivery and password reset messages cannot be sent. Configure SMTP before inviting real users. The frontend must implement the `/reset-password` page.
