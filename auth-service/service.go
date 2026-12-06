@@ -10,31 +10,19 @@ import (
 	"time"
 )
 
-type Config struct {
-	Username string
-	Password string
-	Secret   string
-}
-
 type tokenClaims struct {
 	Subject   string `json:"sub"`
 	IssuedAt  int64  `json:"iat"`
 	ExpiresAt int64  `json:"exp"`
 }
 
-func AuthenticateUser(username, password string, cfg Config) bool {
-	userOK := hmac.Equal([]byte(username), []byte(cfg.Username))
-	passwordOK := hmac.Equal([]byte(password), []byte(cfg.Password))
-	return userOK && passwordOK
-}
-
-func CreateToken(username, secret string, expiresAt time.Time) (string, time.Time, error) {
+func CreateToken(subject, secret string, expiresAt time.Time) (string, time.Time, error) {
 	header, err := encodeSegment(map[string]string{"alg": "HS256", "typ": "JWT"})
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	now := time.Now().Unix()
-	claims, err := encodeSegment(tokenClaims{Subject: username, IssuedAt: now, ExpiresAt: expiresAt.Unix()})
+	claims, err := encodeSegment(tokenClaims{Subject: subject, IssuedAt: now, ExpiresAt: expiresAt.Unix()})
 	if err != nil {
 		return "", time.Time{}, err
 	}
