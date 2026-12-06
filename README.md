@@ -261,3 +261,17 @@ The Auth Service runs a cleanup pass at startup and every 24 hours. It removes e
 ## Database schema migrations
 
 SQL migrations live in `auth-service/migrations/` and use a zero-padded version prefix, for example `0001_initial_schema.sql`. The Auth Service embeds these files in its binary and applies unapplied versions transactionally during startup. Applied versions and timestamps are recorded in `schema_migrations`; a transaction-scoped PostgreSQL advisory lock serializes migration startup across replicas. Never edit a migration that has already been applied in a shared environment—add a new numbered migration instead. Back up production data before deploying schema changes and test upgrades against a copy of the current schema.
+
+
+## Database backup and restore
+
+The repository includes Bash and Windows PowerShell scripts:
+
+- Bash backup: `bash scripts/backup-db.sh`
+- Bash restore: `CONFIRM_RESTORE=YES bash scripts/restore-db.sh <backup-file>`
+- PowerShell backup: `./scripts/backup-db.ps1`
+- PowerShell restore: set `$env:CONFIRM_RESTORE = "YES"`, then run `./scripts/restore-db.ps1 -BackupFile <backup-file>`
+
+Backups use PostgreSQL's custom dump format and include a SHA-256 checksum sidecar. By default, scripts require GPG public-key encryption through `BACKUP_ENCRYPTION_RECIPIENT`; import and trust the recipient public key on the machine creating backups. For local development only, set `REQUIRE_ENCRYPTION=0` to create an unencrypted dump. Keep backups outside source control and store copies off the machine hosting PostgreSQL.
+
+Restore is destructive: it stops the application services, restores the database with `pg_restore --clean` in a single transaction, and starts the services again after a successful restore. It requires the explicit `CONFIRM_RESTORE=YES` acknowledgement. Test restores against a separate environment regularly; a backup is not proven usable until restoration has been verified. Keep the GPG private key and database encryption secrets in a separate secure location. These scripts assume the default Compose service names and database name/user (`database`, `microservices`).

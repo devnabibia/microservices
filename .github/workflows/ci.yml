@@ -103,3 +103,21 @@ jobs:
       - name: Stop stack
         if: always()
         run: docker compose down --volumes
+
+
+  script-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Validate Bash script syntax
+        run: |
+          bash -n scripts/backup-db.sh scripts/restore-db.sh
+          if CONFIRM_RESTORE=NO bash scripts/restore-db.sh /tmp/not-a-real-backup.dump; then
+            echo "Restore safety confirmation was not enforced."
+            exit 1
+          fi
+          if REQUIRE_ENCRYPTION=1 BACKUP_ENCRYPTION_RECIPIENT= bash scripts/backup-db.sh; then
+            echo "Encrypted backup requirement was not enforced."
+            exit 1
+          fi
