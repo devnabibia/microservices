@@ -8,34 +8,37 @@ import (
 	"time"
 )
 
-func TestLoginProxyPreservesAuthStatusAndBody(t *testing.T) {
+func TestProxyPreservesStatusBodyAndAuthorization(t *testing.T) {
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/login" {
-			t.Fatalf("unexpected path: %s", r.URL.Path)
+		if r.URL.Path != "/register" || r.Method != http.MethodPost {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Fatal("authorization header was not forwarded")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"error":"invalid credentials"}`))
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"account exists"}`))
 	}))
 	defer auth.Close()
 
-	req := httptest.NewRequest(http.MethodPost, "/user/login", strings.NewReader(`{"username":"x","password":"bad"}`))
+	handler := proxyHandler(&http.Client{Timeout: time.Second}, auth.URL+"/register")
+	req := httptest.NewRequest(http.MethodPost, "/user/register", strings.NewReader(`{"name":"A"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer test-token")
 	recorder := httptest.NewRecorder()
-	proxyJSON(recorder, req, &http.Client{Timeout: time.Second}, auth.URL+"/login")
+	handler.ServeHTTP(recorder, req)
 
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
-	}
-	if !strings.Contains(recorder.Body.String(), "invalid credentials") {
-		t.Fatalf("unexpected response body: %s", recorder.Body.String())
+	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "account exists") {
+		t.Fatalf("unexpected response: %d %s", recorder.Code, recorder.Body.String())
 	}
 }
 
-func TestLoginProxyMapsUnavailableAuthServiceToBadGateway(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/user/login", strings.NewReader(`{"username":"x","password":"y"}`))
+func TestProxyMapsUnavailableServiceToBadGateway(t *testing.T) {
+	handler := proxyHandler(&http.Client{Timeout: time.Second}, "http://127.0.0.1:1")
+	req := httptest.NewRequest(http.MethodGet, "/user/me", nil)
 	recorder := httptest.NewRecorder()
-	proxyJSON(recorder, req, &http.Client{Timeout: time.Second}, "http://127.0.0.1:1")
-
+	handler.ServeHTTP(recorder, req)
 	if recorder.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadGateway)
 	}

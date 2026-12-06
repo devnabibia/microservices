@@ -1,37 +1,69 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
 
 type credentials struct {
-	Username string `json:"username"`
+	Email    string `json:"email"`
 	Password string `json:"password"`
+}
+
+type registration struct {
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
 }
 
 type apiError struct {
 	Error string `json:"error"`
 }
 
+var emailPattern = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+
 func main() {
-	cfg, err := loadConfig()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	store, err := NewStore(ctx, os.Getenv("DATABASE_URL"))
+	cancel()
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer store.Close()
+
+	secret := os.Getenv("JWT_SECRET")
+	if len(secret) < 32 {
+		log.Fatal("JWT_SECRET must contain at least 32 characters")
+	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := store.pool.Ping(ctx); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "database unavailable"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "auth-service"})
 	})
-	mux.HandleFunc("POST /login", loginHandler(cfg))
-	mux.HandleFunc("GET /verify", verifyHandler(cfg))
+	mux.HandleFunc("POST /register", registerHandler(store))
+	mux.HandleFunc("POST /login", loginHandler(store, secret))
+	mux.HandleFunc("POST /refresh", refreshHandler(store, secret))
+	mux.HandleFunc("POST /logout", logoutHandler(store))
+	mux.HandleFunc("GET /verify", verifyHandler(secret))
+	mux.HandleFunc("GET /me", meHandler(store, secret))
 
 	server := &http.Server{
 		Addr:              ":8081",
@@ -45,65 +77,153 @@ func main() {
 	log.Fatal(server.ListenAndServe())
 }
 
-func loadConfig() (Config, error) {
-	cfg := Config{
-		Username: os.Getenv("AUTH_USERNAME"),
-		Password: os.Getenv("AUTH_PASSWORD"),
-		Secret:   os.Getenv("JWT_SECRET"),
+func registerHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input registration
+		if err := decodeJSON(w, r, &input); err != nil {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid JSON request"})
+			return
+		}
+		input.Name = strings.TrimSpace(input.Name)
+		input.Email = strings.TrimSpace(input.Email)
+		if input.Name == "" || len(input.Name) > 120 || !emailPattern.MatchString(input.Email) || len(input.Email) > 254 || len(input.Password) < 10 || len(input.Password) > 128 {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "provide a name, valid email, and password between 10 and 128 characters"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		user, err := store.Register(ctx, input.Name, input.Email, input.Password)
+		if err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				writeJSON(w, http.StatusConflict, apiError{Error: "an account with this email already exists"})
+				return
+			}
+			log.Printf("register user: %v", err)
+			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not create account"})
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]interface{}{"user": user})
 	}
-	if cfg.Username == "" || cfg.Password == "" {
-		return cfg, errors.New("AUTH_USERNAME and AUTH_PASSWORD must be configured")
-	}
-	if len(cfg.Secret) < 32 {
-		return cfg, errors.New("JWT_SECRET must contain at least 32 characters")
-	}
-	return cfg, nil
 }
 
-func loginHandler(cfg Config) http.HandlerFunc {
+func loginHandler(store *Store, secret string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input credentials
 		if err := decodeJSON(w, r, &input); err != nil {
 			writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid JSON request"})
 			return
 		}
-		if strings.TrimSpace(input.Username) == "" || input.Password == "" || len(input.Username) > 128 || len(input.Password) > 1024 {
-			writeJSON(w, http.StatusBadRequest, apiError{Error: "username and password are required"})
+		if !emailPattern.MatchString(input.Email) || input.Password == "" {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "valid email and password are required"})
 			return
 		}
-		if !AuthenticateUser(input.Username, input.Password, cfg) {
-			writeJSON(w, http.StatusUnauthorized, apiError{Error: "invalid credentials"})
-			return
-		}
-
-		token, expiresAt, err := CreateToken(input.Username, cfg.Secret, time.Now().Add(15*time.Minute))
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		user, err := store.Authenticate(ctx, input.Email, input.Password)
 		if err != nil {
-			log.Printf("create token: %v", err)
+			if err.Error() == "invalid credentials" {
+				writeJSON(w, http.StatusUnauthorized, apiError{Error: "invalid credentials"})
+			} else {
+				log.Printf("authenticate user: %v", err)
+				writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not authenticate"})
+			}
+			return
+		}
+		access, expiresAt, err := CreateToken(user.Email, secret, time.Now().Add(15*time.Minute))
+		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not create access token"})
 			return
 		}
+		refresh, err := store.CreateRefreshToken(ctx, user.ID, 30*24*time.Hour)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not create refresh token"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"access_token": token,
-			"token_type":   "Bearer",
-			"expires_at":   expiresAt.UTC().Format(time.RFC3339),
+			"access_token": access, "refresh_token": refresh, "token_type": "Bearer",
+			"expires_at": expiresAt.UTC().Format(time.RFC3339), "user": user,
 		})
 	}
 }
 
-func verifyHandler(cfg Config) http.HandlerFunc {
+func refreshHandler(store *Store, secret string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		header := r.Header.Get("Authorization")
-		if !strings.HasPrefix(header, "Bearer ") {
-			writeJSON(w, http.StatusUnauthorized, apiError{Error: "bearer token required"})
+		var input refreshRequest
+		if err := decodeJSON(w, r, &input); err != nil || input.RefreshToken == "" {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "refresh_token is required"})
 			return
 		}
-		username, err := VerifyToken(strings.TrimPrefix(header, "Bearer "), cfg.Secret, time.Now())
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		user, nextRefresh, err := store.RotateRefreshToken(ctx, input.RefreshToken, 30*24*time.Hour)
 		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, apiError{Error: "invalid or expired token"})
+			writeJSON(w, http.StatusUnauthorized, apiError{Error: "invalid or expired refresh token"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]interface{}{"valid": true, "username": username})
+		access, expiresAt, err := CreateToken(user.Email, secret, time.Now().Add(15*time.Minute))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not create access token"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"access_token": access, "refresh_token": nextRefresh, "token_type": "Bearer",
+			"expires_at": expiresAt.UTC().Format(time.RFC3339), "user": user,
+		})
 	}
+}
+
+func logoutHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input refreshRequest
+		if err := decodeJSON(w, r, &input); err != nil || input.RefreshToken == "" {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "refresh_token is required"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		if err := store.RevokeRefreshToken(ctx, input.RefreshToken); err != nil {
+			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not revoke session"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"message": "logged out"})
+	}
+}
+
+func verifyHandler(secret string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		email, err := bearerSubject(r, secret)
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, apiError{Error: "invalid or expired access token"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"valid": true, "email": email})
+	}
+}
+
+func meHandler(store *Store, secret string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		email, err := bearerSubject(r, secret)
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, apiError{Error: "invalid or expired access token"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		user, err := store.GetUser(ctx, email)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, apiError{Error: "user not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"user": user})
+	}
+}
+
+func bearerSubject(r *http.Request, secret string) (string, error) {
+	header := r.Header.Get("Authorization")
+	if !strings.HasPrefix(header, "Bearer ") {
+		return "", errors.New("bearer token required")
+	}
+	return VerifyToken(strings.TrimPrefix(header, "Bearer "), secret, time.Now())
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst interface{}) error {

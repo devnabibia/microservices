@@ -1,11 +1,28 @@
 services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: microservices
+      POSTGRES_USER: microservices
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U microservices -d microservices"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   auth-service:
     build:
       context: ./auth-service
     environment:
-      AUTH_USERNAME: ${AUTH_USERNAME:?Set AUTH_USERNAME in .env}
-      AUTH_PASSWORD: ${AUTH_PASSWORD:?Set AUTH_PASSWORD in .env}
+      DATABASE_URL: postgres://microservices:${POSTGRES_PASSWORD}@database:5432/microservices?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    depends_on:
+      database:
+        condition: service_healthy
     expose:
       - "8081"
     restart: unless-stopped
@@ -20,3 +37,6 @@ services:
     depends_on:
       - auth-service
     restart: unless-stopped
+
+volumes:
+  postgres_data:

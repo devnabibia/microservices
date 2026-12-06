@@ -1,42 +1,42 @@
 # Go Microservices Starter
 
-A small two-service Go application demonstrating service-to-service HTTP communication and JWT-based authentication.
+A two-service Go backend with PostgreSQL-backed user accounts, password hashing, JWT access tokens, and rotating refresh tokens.
 
 ## Architecture
 
-- **User Service** — public API gateway on port `8080`; forwards login and token-verification requests.
-- **Auth Service** — private service on port `8081`; checks configured credentials, issues signed JWT access tokens, and verifies them.
-- Both services use the Go standard library. No external Go modules are required.
+- **User Service** — public API gateway on port `8080`.
+- **Auth Service** — private authentication service on port `8081`.
+- **PostgreSQL 16** — stores user accounts and hashed refresh-token records.
+- The Auth Service uses pgx for PostgreSQL access; both services use Go's standard HTTP library.
 
 ## Run with Docker Compose
 
-1. Copy the sample environment file:
-
-   ```sh
-   cp .env.example .env
-   ```
-
-   On Windows PowerShell:
+1. Copy the environment template:
 
    ```powershell
    Copy-Item .env.example .env
    ```
 
-2. Edit `.env`. Use a unique password and a randomly generated JWT secret of at least 32 characters. For example, generate a secret with:
+   Or on Linux/macOS: `cp .env.example .env`.
+
+2. Edit `.env` and set strong, unique values. Use hexadecimal secrets so the database password is safe inside the PostgreSQL connection URL. Generate both values with:
 
    ```sh
-   openssl rand -hex 32
+   openssl rand -hex 24  # POSTGRES_PASSWORD
+   openssl rand -hex 32  # JWT_SECRET
    ```
 
-3. Start the services:
+3. Start the stack:
 
    ```sh
    docker compose up --build
    ```
 
-The User Service is available at `http://localhost:8080`. The Auth Service is intentionally not published to the host; Compose exposes it only on the internal network.
+The public API is available at `http://localhost:8080`. PostgreSQL and the Auth Service are not published to the host.
 
 ## API
+
+All endpoints below are served by the User Service.
 
 ### Health
 
@@ -44,75 +44,75 @@ The User Service is available at `http://localhost:8080`. The Auth Service is in
 GET /health
 ```
 
-Available on both services. The public User Service health endpoint is `http://localhost:8080/health`.
+### Register
+
+```http
+POST /user/register
+Content-Type: application/json
+
+{"name":"Dennis","email":"dennis@example.com","password":"a-long-password"}
+```
+
+Passwords must contain 10–128 characters. Email addresses must be valid and unique. New accounts receive the `user` role; clients cannot assign their own roles.
 
 ### Login
 
 ```http
-POST http://localhost:8080/user/login
+POST /user/login
 Content-Type: application/json
 
-{"username":"admin","password":"your-configured-password"}
+{"email":"dennis@example.com","password":"a-long-password"}
 ```
 
-A successful login returns an access token and its UTC expiry time. Access tokens expire after 15 minutes.
+Returns a 15-minute access token, a 30-day refresh token, and the user's profile.
 
-### Verify an access token
+### Current profile
 
 ```http
-GET http://localhost:8080/user/verify
+GET /user/me
 Authorization: Bearer <access_token>
 ```
 
-A valid token returns its subject username. Missing, invalid, and expired tokens return HTTP 401.
+### Refresh session
 
-## Run locally without Docker
+```http
+POST /user/refresh
+Content-Type: application/json
 
-Open two terminals.
-
-Terminal 1:
-
-```sh
-cd auth-service
-AUTH_USERNAME=admin AUTH_PASSWORD='replace-me' JWT_SECRET='replace-with-at-least-32-random-characters' go run .
+{"refresh_token":"<refresh_token>"}
 ```
 
-PowerShell equivalent:
+Refresh tokens are single-use and rotated atomically. Save the replacement token and discard the previous one.
 
-```powershell
-cd auth-service
-$env:AUTH_USERNAME = "admin"
-$env:AUTH_PASSWORD = "replace-me"
-$env:JWT_SECRET = "replace-with-at-least-32-random-characters"
-go run .
+### Logout
+
+```http
+POST /user/logout
+Content-Type: application/json
+
+{"refresh_token":"<current_refresh_token>"}
 ```
 
-Terminal 2:
+Logout revokes the supplied refresh token. Access tokens remain valid until their short expiry (15 minutes).
 
-```sh
-cd user-service
-AUTH_SERVICE_URL=http://localhost:8081 go run .
-```
+### Verify access token
 
-PowerShell:
-
-```powershell
-cd user-service
-$env:AUTH_SERVICE_URL = "http://localhost:8081"
-go run .
+```http
+GET /user/verify
+Authorization: Bearer <access_token>
 ```
 
 ## Tests
-
-Run each service's test suite:
 
 ```sh
 cd auth-service && go test -race -cover ./...
 cd ../user-service && go test -race -cover ./...
 ```
 
-GitHub Actions runs formatting, tests, and builds for both services on pushes and pull requests.
+GitHub Actions checks formatting, tests, and builds for both services.
 
-## Current scope and production notes
+## Security and production notes
 
-This is an authentication and service-communication starter, not yet a complete user-management platform. Credentials are configured as one service account through environment variables; there is no registration flow, user database, password hashing, refresh-token rotation, roles, or per-user profile storage yet. Do not use this single-account credential model as a production user store. Deploy behind HTTPS, store secrets in your hosting provider's secret manager, and rotate the JWT secret carefully. The next major step is adding persistent users and hashed passwords with a database and migrations.
+Passwords are stored with salted PBKDF2-HMAC-SHA256 (310,000 iterations). Refresh tokens are random, stored only as SHA-256 hashes, and rotated transactionally. JWT signing uses HS256 and requires a secret of at least 32 characters.
+
+Before production use, add TLS at ingress, request rate limiting and login throttling, account recovery and email verification, audit logging, automated database backups, secret rotation, and versioned database migrations. The initial schema is created idempotently at startup; a dedicated migration tool is recommended as the schema evolves. Role assignment is not exposed through public registration.
