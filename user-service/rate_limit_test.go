@@ -129,8 +129,20 @@ func TestRateLimitStoreFailureFailsClosed(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}), failingRateLimitStore{})
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/health/live", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/user/login", nil))
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusServiceUnavailable)
+	}
+}
+
+
+func TestLivenessProbeDoesNotDependOnRateLimitStore(t *testing.T) {
+	handler := rateLimitMiddlewareWithStore(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}), failingRateLimitStore{})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/health/live", nil))
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("liveness status = %d, want %d", recorder.Code, http.StatusNoContent)
 	}
 }
