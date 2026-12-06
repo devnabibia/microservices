@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -72,7 +73,7 @@ func revokeSessionHandler(store *Store, secret string) http.HandlerFunc {
 		}
 		if err := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "session_revoked"); err != nil {
 			// Session revocation has already succeeded; audit failure must not reverse it.
-			_ = err
+			log.Printf("record session revocation audit event: %v", err)
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"message": "session revoked"})
 	}
@@ -92,7 +93,7 @@ func revokeAllSessionsHandler(store *Store, secret string) http.HandlerFunc {
 			return
 		}
 		if err := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "all_sessions_revoked"); err != nil {
-			_ = err
+			log.Printf("record all-sessions revocation audit event: %v", err)
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"message": "all active sessions revoked; sign in again on devices you still use",
