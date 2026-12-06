@@ -96,7 +96,7 @@ func revokeAllSessionsHandler(store *Store, secret string) http.HandlerFunc {
 			log.Printf("record all-sessions revocation audit event: %v", err)
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"message": "all active sessions revoked; sign in again on devices you still use",
+			"message":          "all active sessions revoked; sign in again on devices you still use",
 			"revoked_sessions": count,
 		})
 	}
