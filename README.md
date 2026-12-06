@@ -38,11 +38,13 @@ The public API is available at `http://localhost:8080`. PostgreSQL and the Auth 
 
 All endpoints below are served by the User Service.
 
-### Health
+### Health and readiness
 
-```http
-GET /health
-```
+- `GET /health/live` — process liveness only; it does not require dependencies to be available.
+- `GET /health/ready` — readiness; the Auth Service checks PostgreSQL, while the User Service checks the Auth Service readiness endpoint.
+- `GET /health` — compatibility alias for readiness.
+
+Use liveness for container restart decisions and readiness for load-balancer traffic admission. A dependency outage should make readiness fail without causing an otherwise healthy process to be restarted.
 
 ### Register
 
@@ -167,3 +169,8 @@ Both services send `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `
 ### Durable email delivery
 
 Verification and password-reset emails are written to PostgreSQL's `email_outbox` in the same transaction that creates the corresponding one-time token. The token is stored in the outbox only as AES-256-GCM encrypted data; the account-token table continues to store only its SHA-256 hash. A background worker claims jobs with PostgreSQL `FOR UPDATE SKIP LOCKED`, sends them over STARTTLS, and retries temporary failures with exponential backoff. Jobs are marked dead after 10 failed attempts. Delivery is at-least-once: a process crash after the SMTP server accepts a message but before the database records success can cause a duplicate email. Resend requests create a new token and invalidate the previous token.
+
+
+## Graceful shutdown
+
+Both HTTP services handle `SIGINT` and `SIGTERM`, stop accepting new requests, and allow active requests to finish within a 15-second shutdown window. The Auth Service then cancels and waits for its email outbox worker before closing the PostgreSQL pool. An in-flight SMTP attempt is bounded by the mailer's 10-second network deadline; unfinished outbox jobs remain claimable after their lease expires.

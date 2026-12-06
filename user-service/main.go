@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -22,9 +24,25 @@ func main() {
 	client := &http.Client{Timeout: 7 * time.Second}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "user-service"})
+	mux.HandleFunc("GET /health/live", livenessHandler("user-service"))
+	ready := readinessHandler("user-service", func(ctx context.Context) error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, authURL+"/health/ready", nil)
+		if err != nil {
+			return err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		if resp.StatusCode != http.StatusOK {
+			return errors.New("auth service is not ready")
+		}
+		return nil
 	})
+	mux.Handle("GET /health/ready", ready)
+	mux.Handle("GET /health", ready)
 	mux.HandleFunc("POST /user/register", proxyHandler(client, authURL+"/register"))
 	mux.HandleFunc("GET /user/verify-email", proxyHandler(client, authURL+"/verify-email"))
 	mux.HandleFunc("POST /user/verify-email/resend", proxyHandler(client, authURL+"/verify-email/resend"))
@@ -49,7 +67,7 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 	log.Printf("user-service listening on %s", server.Addr)
-	log.Fatal(server.ListenAndServe())
+	runHTTPServer(server, nil)
 }
 
 func proxyHandler(client *http.Client, target string) http.HandlerFunc {

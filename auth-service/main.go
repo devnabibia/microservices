@@ -58,22 +58,29 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if err := store.pool.Ping(ctx); err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "database unavailable"})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "auth-service"})
+	mux.HandleFunc("GET /health/live", livenessHandler("auth-service"))
+	ready := readinessHandler("auth-service", func(ctx context.Context) error {
+		return store.pool.Ping(ctx)
 	})
+	mux.Handle("GET /health/ready", ready)
+	mux.Handle("GET /health", ready)
+
 	mailer := NewMailerFromEnv()
 	encryption, encryptionErr := NewOutboxCipherFromEnv()
 	if encryptionErr != nil && mailer.Configured() {
 		log.Printf("email outbox disabled: %v", encryptionErr)
 	}
+	workerDone := make(chan struct{})
+	workerCancel := context.CancelFunc(func() {})
 	if mailer.Configured() && encryption != nil {
-		go runEmailOutbox(context.Background(), store, mailer, encryption)
+		workerContext, cancelWorker := context.WithCancel(context.Background())
+		workerCancel = cancelWorker
+		go func() {
+			defer close(workerDone)
+			runEmailOutbox(workerContext, store, mailer, encryption)
+		}()
+	} else {
+		close(workerDone)
 	}
 	mux.HandleFunc("POST /register", registerHandler(store, mailer, encryption))
 	mux.HandleFunc("GET /verify-email", verifyEmailHandler(store))
@@ -99,7 +106,14 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 	log.Printf("auth-service listening on %s", server.Addr)
-	log.Fatal(server.ListenAndServe())
+	runHTTPServer(server, func() {
+		workerCancel()
+		select {
+		case <-workerDone:
+		case <-time.After(12 * time.Second):
+			log.Printf("email outbox worker did not stop before shutdown deadline")
+		}
+	})
 }
 
 func registerHandler(store *Store, mailer *Mailer, encryption *outboxCipher) http.HandlerFunc {
