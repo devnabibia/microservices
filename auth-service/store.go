@@ -125,8 +125,36 @@ func NewStore(ctx context.Context, databaseURL string) (*Store, error) {
 
 func (s *Store) Close() { s.pool.Close() }
 
+type schemaMigration struct {
+	version    int64
+	statements []string
+}
+
 func (s *Store) migrate(ctx context.Context) error {
-	statements := []string{
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin schema migration: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(8452913748291)"); err != nil {
+		return fmt.Errorf("lock schema migrations: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		version BIGINT PRIMARY KEY,
+		applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	)`); err != nil {
+		return fmt.Errorf("create schema migration ledger: %w", err)
+	}
+	var currentVersion int64
+	if err := tx.QueryRow(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&currentVersion); err != nil {
+		return fmt.Errorf("read schema migration version: %w", err)
+	}
+
+	migrations := []schemaMigration{
+		{
+			version: 1,
+			statements: []string{
 		`CREATE TABLE IF NOT EXISTS users (
 			id BIGSERIAL PRIMARY KEY,
 			name VARCHAR(120) NOT NULL,
@@ -183,11 +211,25 @@ func (s *Store) migrate(ctx context.Context) error {
 		"CREATE INDEX IF NOT EXISTS idx_email_outbox_expires_at ON email_outbox(expires_at) WHERE sent_at IS NULL AND dead_at IS NULL",
 		"CREATE INDEX IF NOT EXISTS idx_email_outbox_sent_at ON email_outbox(sent_at) WHERE sent_at IS NOT NULL",
 		"CREATE INDEX IF NOT EXISTS idx_email_outbox_dead_at ON email_outbox(dead_at) WHERE dead_at IS NOT NULL",
+			},
+		},
 	}
-	for _, statement := range statements {
-		if _, err := s.pool.Exec(ctx, statement); err != nil {
-			return fmt.Errorf("apply database schema: %w", err)
+	for _, migration := range migrations {
+		if migration.version <= currentVersion {
+			continue
 		}
+		for _, statement := range migration.statements {
+			if _, err := tx.Exec(ctx, statement); err != nil {
+				return fmt.Errorf("apply schema migration %d: %w", migration.version, err)
+			}
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO schema_migrations (version) VALUES ($1)", migration.version); err != nil {
+			return fmt.Errorf("record schema migration %d: %w", migration.version, err)
+		}
+		currentVersion = migration.version
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit schema migrations: %w", err)
 	}
 	return nil
 }
