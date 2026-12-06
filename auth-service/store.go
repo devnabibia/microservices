@@ -122,7 +122,7 @@ func (s *Store) Authenticate(ctx context.Context, email, password string) (User,
 	err := s.pool.QueryRow(ctx, `
 SELECT id, name, email, role, is_active, email_verified, created_at, password_hash, password_salt
 FROM users WHERE email = lower($1)
-`, strings.TrimSpace(email)).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt, &encodedHash, &encodedSalt)
+`, strings.TrimSpace(email)).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.EmailVerified, &user.CreatedAt, &encodedHash, &encodedSalt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Spend comparable CPU for unknown emails to reduce account-enumeration timing differences.
@@ -189,7 +189,7 @@ SELECT rt.id, rt.expires_at, u.id, u.name, u.email, u.role, u.is_active, u.email
 FROM refresh_tokens rt JOIN users u ON u.id = rt.user_id
 WHERE rt.token_hash = $1 AND rt.revoked_at IS NULL AND u.is_active = TRUE AND u.email_verified = TRUE
 FOR UPDATE OF rt
-`, fmt.Sprintf("%x", hash)).Scan(&tokenID, &expiresAt, &user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
+`, fmt.Sprintf("%x", hash)).Scan(&tokenID, &expiresAt, &user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.EmailVerified, &user.CreatedAt)
 	if err != nil {
 		return User{}, "", errors.New("invalid refresh token")
 	}
