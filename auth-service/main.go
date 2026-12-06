@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -51,6 +52,11 @@ func main() {
 		log.Fatal(err)
 	}
 	defer store.Close()
+
+	internalToken := os.Getenv("AUTH_INTERNAL_TOKEN")
+	if len(internalToken) < 32 {
+		log.Fatal("AUTH_INTERNAL_TOKEN must contain at least 32 characters")
+	}
 
 	secret := os.Getenv("JWT_SECRET")
 	if len(secret) < 32 {
@@ -110,7 +116,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              ":8081",
-		Handler:           securityHeaders(requestIDMiddleware(mux)),
+		Handler:           securityHeaders(requestIDMiddleware(internalAuthMiddleware(mux, internalToken))),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -422,6 +428,25 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+
+// internalAuthMiddleware prevents direct public access to authentication and account
+// operations when the service is deployed behind a public hosting ingress. Only
+// liveness/readiness probes are exempt; all business routes require the gateway token.
+func internalAuthMiddleware(next http.Handler, expected string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health/live" || r.URL.Path == "/health/ready" || r.URL.Path == "/health" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		provided := r.Header.Get("X-Internal-Auth")
+		if provided == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, apiError{Error: "unauthorized internal request"})
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }
