@@ -49,6 +49,7 @@ jobs:
       - name: Format check
         run: |
           gofmt -l .
+          gofmt -d .
           test -z "$(gofmt -l .)"
       - name: Test
         run: go test -race -cover ./...
