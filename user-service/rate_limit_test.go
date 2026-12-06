@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"net/http"
+	"os"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -72,5 +75,62 @@ func TestRateLimitMiddlewareLimitsLoginWithoutBlockingHealth(t *testing.T) {
 	handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/health/live", nil))
 	if health.Code != http.StatusNoContent {
 		t.Fatalf("health status = %d, want %d", health.Code, http.StatusNoContent)
+	}
+}
+
+
+func TestRedisRateLimitStoreSharesBucketsAcrossInstances(t *testing.T) {
+	redisURL := os.Getenv("REDIS_URL")
+	if redisURL == "" {
+		t.Skip("REDIS_URL is not set; Redis integration test skipped")
+	}
+	first, err := newRedisRateLimitStore(redisURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := newRedisRateLimitStore(redisURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := first.Ping(ctx); err != nil {
+		t.Fatalf("Redis ping failed: %v", err)
+	}
+	key := "redis-rate-limit-test-" + time.Now().UTC().Format("20060102150405.000000000")
+	policy := rateLimitPolicy{name: "integration-test", capacity: 1, perSec: 0.1}
+
+	allowed, err := first.Allow(ctx, key, policy)
+	if err != nil || !allowed {
+		t.Fatalf("first request allowed=%v err=%v; want allowed", allowed, err)
+	}
+	allowed, err = second.Allow(ctx, key, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allowed {
+		t.Fatal("second client must share the exhausted Redis bucket")
+	}
+}
+
+type failingRateLimitStore struct{}
+
+func (failingRateLimitStore) Allow(context.Context, string, rateLimitPolicy) (bool, error) {
+	return false, errors.New("Redis unavailable")
+}
+func (failingRateLimitStore) Ping(context.Context) error { return errors.New("Redis unavailable") }
+func (failingRateLimitStore) Close() error               { return nil }
+
+func TestRateLimitStoreFailureFailsClosed(t *testing.T) {
+	handler := rateLimitMiddlewareWithStore(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}), failingRateLimitStore{})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/health/live", nil))
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusServiceUnavailable)
 	}
 }
