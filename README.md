@@ -161,7 +161,7 @@ These limits are process-local and are not shared across replicas; they reset wh
 
 Passwords are stored with salted PBKDF2-HMAC-SHA256 (310,000 iterations). Refresh tokens are random, stored only as SHA-256 hashes, and rotated transactionally. JWT signing uses HS256 and requires a secret of at least 32 characters.
 
-Before production use, add TLS at ingress, shared rate limiting across replicas, route-specific login throttling, automated database backups, secret rotation, and versioned database migrations. Configure and test SMTP delivery, verify the public HTTPS origin, and implement the frontend password-reset page before enabling account recovery for real users. The initial schema is created idempotently at startup; a dedicated migration tool is recommended as the schema evolves. Role assignment is not exposed through public registration.
+Before production use, add TLS at ingress, shared rate limiting across replicas, route-specific login throttling, automated database backups, secret rotation, and versioned database migrations. Configure and test SMTP delivery, verify the public HTTPS origin, and implement the frontend password-reset page before enabling account recovery for real users. Database schema changes are applied from embedded, versioned SQL migrations at startup. Migration history is stored in `schema_migrations`, and a PostgreSQL advisory lock prevents concurrent service replicas from applying the same migration simultaneously. Back up the database before applying new migration versions. Role assignment is not exposed through public registration.
 
 ## Email verification and password recovery
 
@@ -215,3 +215,8 @@ Invalid values or a minimum larger than the maximum prevent startup rather than 
 ## Database maintenance and retention
 
 The Auth Service runs a cleanup pass at startup and every 24 hours. It removes expired account-verification/password-reset tokens, expired or long-revoked refresh tokens, and successfully delivered or dead-lettered email jobs after 30 days. Audit events are retained; configure an explicit compliance retention policy before adding automated audit deletion. Pending email jobs are never sent after their associated one-time token expires; cleanup dead-letters those jobs and erases their encrypted payloads. The cleanup uses database indexes on expiry and terminal outbox timestamps.
+
+
+## Database schema migrations
+
+SQL migrations live in `auth-service/migrations/` and use a zero-padded version prefix, for example `0001_initial_schema.sql`. The Auth Service embeds these files in its binary and applies unapplied versions transactionally during startup. Applied versions and timestamps are recorded in `schema_migrations`; a transaction-scoped PostgreSQL advisory lock serializes migration startup across replicas. Never edit a migration that has already been applied in a shared environment—add a new numbered migration instead. Back up production data before deploying schema changes and test upgrades against a copy of the current schema.
