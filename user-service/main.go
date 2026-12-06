@@ -172,7 +172,6 @@ func proxyAdminHandler(client *http.Client, authURL string) http.Handler {
 	})
 }
 
-
 func proxyUserPathHandler(client *http.Client, authURL string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/user")
