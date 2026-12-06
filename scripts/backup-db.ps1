@@ -31,7 +31,10 @@ try {
     if (-not [string]::IsNullOrWhiteSpace($recipient)) {
         $encryptedPath = "$dumpPath.gpg"
         gpg --batch --yes --encrypt --recipient $recipient --output $encryptedPath $dumpPath
-        if ($LASTEXITCODE -ne 0) { throw "GPG encryption failed." }
+        if ($LASTEXITCODE -ne 0) {
+            Remove-Item -Force $dumpPath
+            throw "GPG encryption failed."
+        }
         Remove-Item -Force $dumpPath
         $outputPath = $encryptedPath
     }
