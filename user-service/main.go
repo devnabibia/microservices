@@ -54,13 +54,17 @@ func main() {
 
 func proxyHandler(client *http.Client, target string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		targetURL := target
+		if r.URL.RawQuery != "" {
+			targetURL += "?" + r.URL.RawQuery
+		}
 		var body io.Reader
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			defer r.Body.Close()
 			body = r.Body
 		}
-		req, err := http.NewRequestWithContext(r.Context(), r.Method, target, body)
+		req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, body)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not create auth request"})
 			return
