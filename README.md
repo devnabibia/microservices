@@ -161,7 +161,7 @@ These limits are process-local and are not shared across replicas; they reset wh
 
 Passwords are stored with salted PBKDF2-HMAC-SHA256 (310,000 iterations). Refresh tokens are random, stored only as SHA-256 hashes, and rotated transactionally. JWT signing uses HS256 and requires a secret of at least 32 characters.
 
-Before production use, add TLS at ingress, shared rate limiting across replicas, route-specific login throttling, automated database backups, secret rotation, and versioned database migrations. Configure and test SMTP delivery, verify the public HTTPS origin, and implement the frontend password-reset page before enabling account recovery for real users. The initial schema is created idempotently at startup; a dedicated migration tool is recommended as the schema evolves. Role assignment is not exposed through public registration.
+Before production use, terminate TLS at a trusted ingress, add shared rate limiting across replicas, configure automated PostgreSQL backups and regularly test restores, and establish a secret-rotation procedure. Keep the Auth Service private behind the User Service gateway. Configure and test SMTP delivery, set the public HTTPS origin and outbox encryption key, and implement the frontend `/reset-password` page before enabling account recovery for real users. Schema changes are tracked through transactional, versioned migrations. Role assignment is not exposed through public registration.
 
 ## Email verification and password recovery
 
