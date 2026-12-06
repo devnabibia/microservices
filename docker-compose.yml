@@ -40,6 +40,7 @@ services:
       context: ./user-service
     environment:
       AUTH_SERVICE_URL: http://auth-service:8081
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
     ports:
       - "8080:8080"
     depends_on:
