@@ -182,7 +182,7 @@ GitHub Actions checks formatting, tests, and builds for both services.
 
 ## Request rate limiting
 
-The public User Service gateway applies in-memory token-bucket limits per socket peer IP and route class:
+The public User Service gateway applies token-bucket limits per socket peer IP and route class. When `REDIS_URL` is configured, an atomic Redis Lua script stores shared buckets so limits apply consistently across gateway replicas. Docker Compose starts Redis and configures the gateway to use it by default. If `REDIS_URL` is empty, the service falls back to a process-local limiter for lightweight development:
 
 | Route class | Burst | Refill |
 |---|---:|---:|
@@ -196,7 +196,7 @@ The public User Service gateway applies in-memory token-bucket limits per socket
 
 Requests over a limit receive HTTP `429` with a `Retry-After` header. The limiter bounds each route-class client table and periodically removes idle entries. It uses the socket peer address and deliberately does not trust client-supplied `X-Forwarded-For` headers. The Auth Service is private behind the User Service gateway and does not apply a second per-IP limiter, which would otherwise treat all gateway traffic as one client.
 
-These limits are process-local and are not shared across replicas; they reset when a process restarts. Before horizontally scaling, add shared rate limiting at the ingress/API gateway or use a shared store such as Redis. When deploying behind a reverse proxy, configure rate limiting at that trusted ingress or add an explicit trusted-proxy IP policy rather than blindly trusting forwarded headers.
+With Redis configured, route buckets are shared across replicas and use Redis server time to avoid application-host clock skew. If Redis becomes unavailable, the gateway fails closed with HTTP `503` and readiness fails rather than silently disabling abuse protection. The local fallback is process-local and resets when a process restarts. The limiter uses the socket peer address and deliberately ignores caller-supplied `X-Forwarded-For`; when deploying behind a reverse proxy, enforce client-aware rate limits at the trusted ingress or add an explicit trusted-proxy policy rather than blindly trusting forwarded headers.
 
 ## Security and production notes
 
