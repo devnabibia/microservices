@@ -76,7 +76,7 @@ jobs:
         uses: actions/checkout@v4
       - name: Build and start stack
         run: docker compose up -d --build
-      - name: Verify health endpoints and registration flow
+      - name: Verify full account and session lifecycle
         run: |
           ready=0
           for attempt in {1..60}; do
@@ -89,16 +89,98 @@ jobs:
           test "$ready" = "1"
           curl --fail --silent http://localhost:8080/health/live
           email="ci-$(date +%s)-$RANDOM@example.test"
+          old_password="ci-smoke-test-password"
+          new_password="ci-smoke-test-new-password"
           response=$(curl --fail --silent --show-error \
             -H "Content-Type: application/json" \
-            -d "{\"name\":\"CI Smoke Test\",\"email\":\"$email\",\"password\":\"ci-smoke-test-password\"}" \
+            -d "{\"name\":\"CI Smoke Test\",\"email\":\"$email\",\"password\":\"$old_password\"}" \
             http://localhost:8080/user/register)
           echo "$response" | jq -e '.user.email_verified == false and .verification_email_queued == false'
           status=$(curl --silent --output /dev/null --write-out "%{http_code}" \
             -H "Content-Type: application/json" \
-            -d "{\"email\":\"$email\",\"password\":\"ci-smoke-test-password\"}" \
+            -d "{\"email\":\"$email\",\"password\":\"$old_password\"}" \
             http://localhost:8080/user/login)
           test "$status" = "403"
+
+          # CI has no real SMTP provider; verify the new account directly in its disposable database.
+          docker compose exec -T database psql -v ON_ERROR_STOP=1 -U microservices -d microservices \
+            -c "UPDATE users SET email_verified = TRUE WHERE email = '$email';"
+
+          login=$(curl --fail --silent --show-error \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"$email\",\"password\":\"$old_password\"}" \
+            http://localhost:8080/user/login)
+          access=$(echo "$login" | jq -r '.access_token')
+          refresh=$(echo "$login" | jq -r '.refresh_token')
+          test -n "$access" && test -n "$refresh"
+
+          rotated=$(curl --fail --silent --show-error \
+            -H "Content-Type: application/json" \
+            -d "{\"refresh_token\":\"$refresh\"}" \
+            http://localhost:8080/user/refresh)
+          rotated_refresh=$(echo "$rotated" | jq -r '.refresh_token')
+          rotated_access=$(echo "$rotated" | jq -r '.access_token')
+          status=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+            -H "Content-Type: application/json" \
+            -d "{\"refresh_token\":\"$refresh\"}" \
+            http://localhost:8080/user/refresh)
+          test "$status" = "401"
+
+          sessions=$(curl --fail --silent -H "Authorization: Bearer $rotated_access" http://localhost:8080/user/sessions)
+          session_id=$(echo "$sessions" | jq -r '.sessions[0].id')
+          test -n "$session_id"
+          curl --fail --silent -X DELETE -H "Authorization: Bearer $rotated_access" \
+            "http://localhost:8080/user/sessions/$session_id" | jq -e '.message == "session revoked"'
+          status=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+            -H "Content-Type: application/json" \
+            -d "{\"refresh_token\":\"$rotated_refresh\"}" \
+            http://localhost:8080/user/refresh)
+          test "$status" = "401"
+
+          login=$(curl --fail --silent \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"$email\",\"password\":\"$old_password\"}" \
+            http://localhost:8080/user/login)
+          access=$(echo "$login" | jq -r '.access_token')
+          curl --fail --silent -H "Authorization: Bearer $access" \
+            -H "Content-Type: application/json" \
+            -d "{\"current_password\":\"$old_password\",\"new_password\":\"$new_password\"}" \
+            http://localhost:8080/user/password/change | jq -e '.message | contains("refresh sessions were revoked")'
+          status=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"$email\",\"password\":\"$old_password\"}" \
+            http://localhost:8080/user/login)
+          test "$status" = "401"
+
+          login=$(curl --fail --silent \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"$email\",\"password\":\"$new_password\"}" \
+            http://localhost:8080/user/login)
+          access=$(echo "$login" | jq -r '.access_token')
+          refresh=$(echo "$login" | jq -r '.refresh_token')
+          sessions=$(curl --fail --silent -H "Authorization: Bearer $access" http://localhost:8080/user/sessions)
+          echo "$sessions" | jq -e '.sessions | length == 1'
+          curl --fail --silent -X POST -H "Authorization: Bearer $access" \
+            http://localhost:8080/user/sessions/revoke-all | jq -e '.revoked_sessions == 1'
+          status=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+            -H "Content-Type: application/json" \
+            -d "{\"refresh_token\":\"$refresh\"}" \
+            http://localhost:8080/user/refresh)
+          test "$status" = "401"
+
+          login=$(curl --fail --silent \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"$email\",\"password\":\"$new_password\"}" \
+            http://localhost:8080/user/login)
+          refresh=$(echo "$login" | jq -r '.refresh_token')
+          curl --fail --silent -H "Content-Type: application/json" \
+            -d "{\"refresh_token\":\"$refresh\"}" \
+            http://localhost:8080/user/logout | jq -e '.message == "logged out"'
+          status=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+            -H "Content-Type: application/json" \
+            -d "{\"refresh_token\":\"$refresh\"}" \
+            http://localhost:8080/user/refresh)
+          test "$status" = "401"
       - name: Stop stack
         if: always()
         run: docker compose down --volumes
