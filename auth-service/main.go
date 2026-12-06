@@ -70,6 +70,13 @@ func main() {
 	if encryptionErr != nil && mailer.Configured() {
 		log.Printf("email outbox disabled: %v", encryptionErr)
 	}
+	maintenanceContext, cancelMaintenance := context.WithCancel(context.Background())
+	maintenanceDone := make(chan struct{})
+	go func() {
+		defer close(maintenanceDone)
+		runStoreMaintenance(maintenanceContext, store)
+	}()
+
 	workerDone := make(chan struct{})
 	workerCancel := context.CancelFunc(func() {})
 	if mailer.Configured() && encryption != nil {
@@ -107,6 +114,12 @@ func main() {
 	}
 	log.Printf("auth-service listening on %s", server.Addr)
 	runHTTPServer(server, func() {
+		cancelMaintenance()
+		select {
+		case <-maintenanceDone:
+		case <-time.After(2 * time.Second):
+			log.Printf("database maintenance did not stop before shutdown deadline")
+		}
 		workerCancel()
 		select {
 		case <-workerDone:

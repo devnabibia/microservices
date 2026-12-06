@@ -9,6 +9,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,11 +32,82 @@ type Store struct {
 	pool *pgxpool.Pool
 }
 
+type databasePoolSettings struct {
+	maxConns        int32
+	minConns        int32
+	maxConnLifetime time.Duration
+	maxConnIdleTime time.Duration
+}
+
+func databasePoolSettingsFromEnv(lookup func(string) string) (databasePoolSettings, error) {
+	maxConns, err := poolIntSetting(lookup, "DB_MAX_CONNS", 10, false)
+	if err != nil {
+		return databasePoolSettings{}, err
+	}
+	minConns, err := poolIntSetting(lookup, "DB_MIN_CONNS", 1, true)
+	if err != nil {
+		return databasePoolSettings{}, err
+	}
+	if minConns > maxConns {
+		return databasePoolSettings{}, errors.New("DB_MIN_CONNS cannot exceed DB_MAX_CONNS")
+	}
+	maxLifetime, err := poolDurationSetting(lookup, "DB_MAX_CONN_LIFETIME", time.Hour)
+	if err != nil {
+		return databasePoolSettings{}, err
+	}
+	maxIdleTime, err := poolDurationSetting(lookup, "DB_MAX_CONN_IDLE_TIME", 15*time.Minute)
+	if err != nil {
+		return databasePoolSettings{}, err
+	}
+	return databasePoolSettings{
+		maxConns: maxConns,
+		minConns: minConns,
+		maxConnLifetime: maxLifetime,
+		maxConnIdleTime: maxIdleTime,
+	}, nil
+}
+
+func poolIntSetting(lookup func(string) string, name string, fallback int32, allowZero bool) (int32, error) {
+	raw := strings.TrimSpace(lookup(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || value < 0 || (!allowZero && value == 0) {
+		return 0, fmt.Errorf("%s must be a %s integer", name, map[bool]string{true: "non-negative", false: "positive"}[allowZero])
+	}
+	return int32(value), nil
+}
+
+func poolDurationSetting(lookup func(string) string, name string, fallback time.Duration) (time.Duration, error) {
+	raw := strings.TrimSpace(lookup(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := time.ParseDuration(raw)
+	if err != nil || value <= 0 {
+		return 0, fmt.Errorf("%s must be a positive Go duration", name)
+	}
+	return value, nil
+}
+
 func NewStore(ctx context.Context, databaseURL string) (*Store, error) {
 	if strings.TrimSpace(databaseURL) == "" {
 		return nil, errors.New("DATABASE_URL must be configured")
 	}
-	pool, err := pgxpool.New(ctx, databaseURL)
+	poolConfig, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse database configuration: %w", err)
+	}
+	settings, err := databasePoolSettingsFromEnv(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	poolConfig.MaxConns = settings.maxConns
+	poolConfig.MinConns = settings.minConns
+	poolConfig.MaxConnLifetime = settings.maxConnLifetime
+	poolConfig.MaxConnIdleTime = settings.maxConnIdleTime
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, fmt.Errorf("configure database pool: %w", err)
 	}
@@ -94,6 +167,7 @@ func (s *Store) migrate(ctx context.Context) error {
 			recipient VARCHAR(254) NOT NULL,
 			purpose VARCHAR(32) NOT NULL CHECK (purpose IN ('verify_email', 'password_reset')),
 			encrypted_payload BYTEA NOT NULL,
+			expires_at TIMESTAMPTZ NOT NULL,
 			attempts INTEGER NOT NULL DEFAULT 0,
 			next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			locked_until TIMESTAMPTZ,
@@ -102,7 +176,13 @@ func (s *Store) migrate(ctx context.Context) error {
 			last_error VARCHAR(500),
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
+		"ALTER TABLE email_outbox ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ",
+		"UPDATE email_outbox SET expires_at = created_at + CASE WHEN purpose = 'password_reset' THEN INTERVAL '1 hour' ELSE INTERVAL '24 hours' END WHERE expires_at IS NULL",
+		"ALTER TABLE email_outbox ALTER COLUMN expires_at SET NOT NULL",
 		"CREATE INDEX IF NOT EXISTS idx_email_outbox_pending ON email_outbox(next_attempt_at, created_at) WHERE sent_at IS NULL AND dead_at IS NULL",
+		"CREATE INDEX IF NOT EXISTS idx_email_outbox_expires_at ON email_outbox(expires_at) WHERE sent_at IS NULL AND dead_at IS NULL",
+		"CREATE INDEX IF NOT EXISTS idx_email_outbox_sent_at ON email_outbox(sent_at) WHERE sent_at IS NOT NULL",
+		"CREATE INDEX IF NOT EXISTS idx_email_outbox_dead_at ON email_outbox(dead_at) WHERE dead_at IS NOT NULL",
 	}
 	for _, statement := range statements {
 		if _, err := s.pool.Exec(ctx, statement); err != nil {

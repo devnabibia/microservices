@@ -78,6 +78,7 @@ func (s *Store) IssueAccountTokenAndQueueEmail(ctx context.Context, userID int64
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	tokenHash := sha256.Sum256([]byte(token))
+	expiresAt := time.Now().Add(ttl)
 	encrypted, err := encryption.encrypt(token)
 	if err != nil {
 		return err
@@ -94,10 +95,10 @@ func (s *Store) IssueAccountTokenAndQueueEmail(ctx context.Context, userID int64
 	if _, err := tx.Exec(ctx, "UPDATE email_outbox SET dead_at = NOW(), locked_until = NULL, encrypted_payload = ''::bytea, last_error = 'superseded by a newer account token' WHERE user_id = $1 AND purpose = $2 AND sent_at IS NULL AND dead_at IS NULL", userID, purpose); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO account_tokens (user_id, token_hash, purpose, expires_at) VALUES ($1, $2, $3, $4)", userID, fmt.Sprintf("%x", tokenHash), purpose, time.Now().Add(ttl)); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO account_tokens (user_id, token_hash, purpose, expires_at) VALUES ($1, $2, $3, $4)", userID, fmt.Sprintf("%x", tokenHash), purpose, expiresAt); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO email_outbox (user_id, recipient, purpose, encrypted_payload) VALUES ($1, $2, $3, $4)", userID, recipient, purpose, encrypted); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO email_outbox (user_id, recipient, purpose, encrypted_payload, expires_at) VALUES ($1, $2, $3, $4, $5)", userID, recipient, purpose, encrypted, expiresAt); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -120,7 +121,7 @@ func (s *Store) claimEmailJobs(ctx context.Context, limit int) ([]emailJob, erro
 	rows, err := tx.Query(ctx, `
 WITH picked AS (
 	SELECT id FROM email_outbox
-	WHERE sent_at IS NULL AND dead_at IS NULL AND next_attempt_at <= NOW()
+	WHERE sent_at IS NULL AND dead_at IS NULL AND expires_at > NOW() AND next_attempt_at <= NOW()
 	  AND (locked_until IS NULL OR locked_until < NOW())
 	ORDER BY created_at, id
 	FOR UPDATE SKIP LOCKED
