@@ -19,7 +19,7 @@ A two-service Go backend with PostgreSQL-backed user accounts, password hashing,
 
    Or on Linux/macOS: `cp .env.example .env`.
 
-2. Edit `.env` and set strong, unique values. Generate a JWT secret with:
+2. Edit `.env` and set strong, unique values. Use hexadecimal secrets so the database password is safe inside the PostgreSQL connection URL. Generate both values with:
 
    ```sh
    openssl rand -hex 32
