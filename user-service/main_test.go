@@ -67,3 +67,21 @@ func TestAdminProxyPreservesPathQueryAndMethod(t *testing.T) {
 		t.Fatalf("unexpected response: %d %s", recorder.Code, recorder.Body.String())
 	}
 }
+
+func TestProxyForwardsQueryParameters(t *testing.T) {
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/verify-email" || r.URL.Query().Get("token") != "opaque-token" {
+			t.Fatalf("query was not forwarded: %s", r.URL.String())
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer auth.Close()
+
+	handler := proxyHandler(&http.Client{Timeout: time.Second}, auth.URL+"/verify-email")
+	req := httptest.NewRequest(http.MethodGet, "/user/verify-email?token=opaque-token", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+}
