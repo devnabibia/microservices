@@ -24,11 +24,11 @@ func NewMailerFromEnv() *Mailer {
 		port = "587"
 	}
 	return &Mailer{
-		host: strings.TrimSpace(os.Getenv("SMTP_HOST")),
-		port: port,
-		from: strings.TrimSpace(os.Getenv("SMTP_FROM")),
-		user: os.Getenv("SMTP_USERNAME"),
-		pass: os.Getenv("SMTP_PASSWORD"),
+		host:    strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		port:    port,
+		from:    strings.TrimSpace(os.Getenv("SMTP_FROM")),
+		user:    os.Getenv("SMTP_USERNAME"),
+		pass:    os.Getenv("SMTP_PASSWORD"),
 		baseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("APP_PUBLIC_URL")), "/"),
 	}
 }
