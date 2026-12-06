@@ -21,6 +21,7 @@ type User struct {
 	Name      string    `json:"name"`
 	Email     string    `json:"email"`
 	Role      string    `json:"role"`
+	IsActive  bool      `json:"is_active"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -62,6 +63,7 @@ func (s *Store) migrate(ctx context.Context) error {
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE`,
 		`CREATE TABLE IF NOT EXISTS refresh_tokens (
 			id BIGSERIAL PRIMARY KEY,
 			user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -105,9 +107,9 @@ func (s *Store) Authenticate(ctx context.Context, email, password string) (User,
 	var user User
 	var encodedHash, encodedSalt string
 	err := s.pool.QueryRow(ctx, `
-SELECT id, name, email, role, created_at, password_hash, password_salt
+SELECT id, name, email, role, is_active, created_at, password_hash, password_salt
 FROM users WHERE email = lower($1)
-`, strings.TrimSpace(email)).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.CreatedAt, &encodedHash, &encodedSalt)
+`, strings.TrimSpace(email)).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt, &encodedHash, &encodedSalt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Spend comparable CPU for unknown emails to reduce account-enumeration timing differences.
@@ -125,7 +127,7 @@ FROM users WHERE email = lower($1)
 		return User{}, errors.New("invalid stored password salt")
 	}
 	actual := derivePassword(password, salt)
-	if len(expected) != len(actual) || subtle.ConstantTimeCompare(expected, actual) != 1 {
+	if len(expected) != len(actual) || subtle.ConstantTimeCompare(expected, actual) != 1 || !user.IsActive {
 		return User{}, errors.New("invalid credentials")
 	}
 	return user, nil
@@ -134,8 +136,8 @@ FROM users WHERE email = lower($1)
 func (s *Store) GetUser(ctx context.Context, email string) (User, error) {
 	var user User
 	err := s.pool.QueryRow(ctx, `
-SELECT id, name, email, role, created_at FROM users WHERE email = lower($1)
-`, email).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.CreatedAt)
+SELECT id, name, email, role, is_active, created_at FROM users WHERE email = lower($1) AND is_active = TRUE
+`, email).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
 	return user, err
 }
 
@@ -167,11 +169,11 @@ func (s *Store) RotateRefreshToken(ctx context.Context, token string, ttl time.D
 	var tokenID int64
 	var expiresAt time.Time
 	err = tx.QueryRow(ctx, `
-SELECT rt.id, rt.expires_at, u.id, u.name, u.email, u.role, u.created_at
+SELECT rt.id, rt.expires_at, u.id, u.name, u.email, u.role, u.is_active, u.created_at
 FROM refresh_tokens rt JOIN users u ON u.id = rt.user_id
-WHERE rt.token_hash = $1 AND rt.revoked_at IS NULL
+WHERE rt.token_hash = $1 AND rt.revoked_at IS NULL AND u.is_active = TRUE
 FOR UPDATE OF rt
-`, fmt.Sprintf("%x", hash)).Scan(&tokenID, &expiresAt, &user.ID, &user.Name, &user.Email, &user.Role, &user.CreatedAt)
+`, fmt.Sprintf("%x", hash)).Scan(&tokenID, &expiresAt, &user.ID, &user.Name, &user.Email, &user.Role, &user.IsActive, &user.CreatedAt)
 	if err != nil {
 		return User{}, "", errors.New("invalid refresh token")
 	}
