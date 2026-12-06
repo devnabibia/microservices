@@ -127,7 +127,7 @@ func updateUserStatusHandler(store *Store) http.HandlerFunc {
 		defer cancel()
 		user, err := store.UpdateUserStatus(ctx, id, *input.Active)
 		if err != nil {
-			if errors.Is(err, errNoUser) {
+			if errors.Is(err, pgx.ErrNoRows) {
 				writeJSON(w, http.StatusNotFound, apiError{Error: "user not found"})
 			} else {
 				writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not update account status"})
