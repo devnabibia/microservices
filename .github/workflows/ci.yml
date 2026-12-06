@@ -80,6 +80,7 @@ jobs:
     env:
       POSTGRES_PASSWORD: ci-postgres-password
       JWT_SECRET: ci-jwt-secret-0123456789abcdef0123456789abcdef
+      AUTH_INTERNAL_TOKEN: ci-internal-token-0123456789abcdef0123456789abcdef
       APP_PUBLIC_URL: http://localhost:8080
       METRICS_TOKEN: ""
     steps:
