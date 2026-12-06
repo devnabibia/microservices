@@ -27,6 +27,13 @@ func TestAdminRoutesRequireDatabaseAdminRole(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Register() error = %v", err)
 	}
+	verificationToken, err := store.IssueAccountToken(ctx, user.ID, "verify_email", time.Hour)
+	if err != nil {
+		t.Fatalf("IssueAccountToken() error = %v", err)
+	}
+	if _, err := store.VerifyEmail(ctx, verificationToken); err != nil {
+		t.Fatalf("VerifyEmail() error = %v", err)
+	}
 	secret := "0123456789abcdef0123456789abcdef"
 	token, _, err := CreateToken(email, secret, time.Now().Add(15*time.Minute))
 	if err != nil {

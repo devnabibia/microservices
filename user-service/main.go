@@ -26,6 +26,10 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "user-service"})
 	})
 	mux.HandleFunc("POST /user/register", proxyHandler(client, authURL+"/register"))
+	mux.HandleFunc("GET /user/verify-email", proxyHandler(client, authURL+"/verify-email"))
+	mux.HandleFunc("POST /user/verify-email/resend", proxyHandler(client, authURL+"/verify-email/resend"))
+	mux.HandleFunc("POST /user/password-reset/request", proxyHandler(client, authURL+"/password-reset/request"))
+	mux.HandleFunc("POST /user/password-reset/confirm", proxyHandler(client, authURL+"/password-reset/confirm"))
 	mux.HandleFunc("POST /user/login", proxyHandler(client, authURL+"/login"))
 	mux.HandleFunc("POST /user/refresh", proxyHandler(client, authURL+"/refresh"))
 	mux.HandleFunc("POST /user/logout", proxyHandler(client, authURL+"/logout"))
@@ -50,13 +54,17 @@ func main() {
 
 func proxyHandler(client *http.Client, target string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		targetURL := target
+		if r.URL.RawQuery != "" {
+			targetURL += "?" + r.URL.RawQuery
+		}
 		var body io.Reader
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			defer r.Body.Close()
 			body = r.Body
 		}
-		req, err := http.NewRequestWithContext(r.Context(), r.Method, target, body)
+		req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, body)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not create auth request"})
 			return

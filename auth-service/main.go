@@ -28,6 +28,15 @@ type refreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
+type emailRequest struct {
+	Email string `json:"email"`
+}
+
+type passwordResetRequest struct {
+	Token    string `json:"token"`
+	Password string `json:"password"`
+}
+
 type apiError struct {
 	Error string `json:"error"`
 }
@@ -58,7 +67,12 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "auth-service"})
 	})
-	mux.HandleFunc("POST /register", registerHandler(store))
+	mailer := NewMailerFromEnv()
+	mux.HandleFunc("POST /register", registerHandler(store, mailer))
+	mux.HandleFunc("GET /verify-email", verifyEmailHandler(store))
+	mux.HandleFunc("POST /verify-email/resend", resendVerificationHandler(store, mailer))
+	mux.HandleFunc("POST /password-reset/request", requestPasswordResetHandler(store, mailer))
+	mux.HandleFunc("POST /password-reset/confirm", confirmPasswordResetHandler(store))
 	mux.HandleFunc("POST /login", loginHandler(store, secret))
 	mux.HandleFunc("POST /refresh", refreshHandler(store, secret))
 	mux.HandleFunc("POST /logout", logoutHandler(store))
@@ -81,7 +95,7 @@ func main() {
 	log.Fatal(server.ListenAndServe())
 }
 
-func registerHandler(store *Store) http.HandlerFunc {
+func registerHandler(store *Store, mailer *Mailer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input registration
 		if err := decodeJSON(w, r, &input); err != nil {
@@ -109,7 +123,108 @@ func registerHandler(store *Store) http.HandlerFunc {
 		if err := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "user_registered"); err != nil {
 			log.Printf("record registration audit event: %v", err)
 		}
-		writeJSON(w, http.StatusCreated, map[string]interface{}{"user": user})
+		sent := false
+		if mailer.Configured() {
+			token, tokenErr := store.IssueAccountToken(ctx, user.ID, "verify_email", 24*time.Hour)
+			if tokenErr == nil {
+				if mailErr := mailer.SendVerification(user.Email, token); mailErr == nil {
+					sent = true
+				} else {
+					log.Printf("send verification email: %v", mailErr)
+				}
+			} else {
+				log.Printf("create verification token: %v", tokenErr)
+			}
+		}
+		writeJSON(w, http.StatusCreated, map[string]interface{}{"user": user, "verification_email_sent": sent, "message": "account created; verify your email before signing in"})
+	}
+}
+
+func verifyEmailHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimSpace(r.URL.Query().Get("token"))
+		if token == "" {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "verification token is required"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		user, err := store.VerifyEmail(ctx, token)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "verification link is invalid, expired, or already used"})
+			return
+		}
+		if err := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "email_verified"); err != nil {
+			log.Printf("record email verification audit event: %v", err)
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"message": "email verified; you can now sign in", "user": user})
+	}
+}
+
+func resendVerificationHandler(store *Store, mailer *Mailer) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input emailRequest
+		if err := decodeJSON(w, r, &input); err != nil || !emailPattern.MatchString(input.Email) {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "valid email is required"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		user, err := store.FindUserByEmail(ctx, input.Email)
+		if err == nil && !user.EmailVerified && mailer.Configured() {
+			token, tokenErr := store.IssueAccountToken(ctx, user.ID, "verify_email", 24*time.Hour)
+			if tokenErr == nil {
+				if mailErr := mailer.SendVerification(user.Email, token); mailErr != nil {
+					log.Printf("send verification email: %v", mailErr)
+				}
+			}
+		}
+		writeJSON(w, http.StatusAccepted, map[string]string{"message": "if the account exists and needs verification, an email will be sent"})
+	}
+}
+
+func requestPasswordResetHandler(store *Store, mailer *Mailer) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input emailRequest
+		if err := decodeJSON(w, r, &input); err != nil || !emailPattern.MatchString(input.Email) {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "valid email is required"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		user, err := store.FindUserByEmail(ctx, input.Email)
+		if err == nil && user.EmailVerified && mailer.Configured() {
+			token, tokenErr := store.IssueAccountToken(ctx, user.ID, "password_reset", time.Hour)
+			if tokenErr == nil {
+				if mailErr := mailer.SendPasswordReset(user.Email, token); mailErr != nil {
+					log.Printf("send password reset email: %v", mailErr)
+				} else if auditErr := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "password_reset_requested"); auditErr != nil {
+					log.Printf("record password reset request: %v", auditErr)
+				}
+			}
+		}
+		writeJSON(w, http.StatusAccepted, map[string]string{"message": "if an eligible account exists, password reset instructions will be sent"})
+	}
+}
+
+func confirmPasswordResetHandler(store *Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input passwordResetRequest
+		if err := decodeJSON(w, r, &input); err != nil || strings.TrimSpace(input.Token) == "" || len(input.Password) < 10 || len(input.Password) > 128 {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "a reset token and password between 10 and 128 characters are required"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+		user, err := store.ResetPassword(ctx, input.Token, input.Password)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "password reset token is invalid, expired, or already used"})
+			return
+		}
+		if auditErr := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "password_reset_completed"); auditErr != nil {
+			log.Printf("record password reset completion: %v", auditErr)
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"message": "password updated; sign in again"})
 	}
 }
 
@@ -128,7 +243,9 @@ func loginHandler(store *Store, secret string) http.HandlerFunc {
 		defer cancel()
 		user, err := store.Authenticate(ctx, input.Email, input.Password)
 		if err != nil {
-			if err.Error() == "invalid credentials" {
+			if err.Error() == "email verification required" {
+				writeJSON(w, http.StatusForbidden, apiError{Error: "verify your email before signing in"})
+			} else if err.Error() == "invalid credentials" {
 				if auditErr := store.RecordAuditEvent(ctx, nil, nil, "login_failed"); auditErr != nil {
 					log.Printf("record failed login audit event: %v", auditErr)
 				}

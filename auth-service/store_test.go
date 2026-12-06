@@ -27,10 +27,32 @@ func TestPostgresUserAndRefreshTokenLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Register() error = %v", err)
 	}
-	if user.Email != email || user.Role != "user" || !user.IsActive {
+	if user.Email != email || user.Role != "user" || !user.IsActive || user.EmailVerified {
 		t.Fatalf("unexpected registered user: %#v", user)
 	}
 
+	if _, err := store.Authenticate(ctx, email, "a-long-integration-password"); err == nil {
+		t.Fatal("expected unverified account login to be rejected")
+	}
+	verificationToken, err := store.IssueAccountToken(ctx, user.ID, "verify_email", time.Hour)
+	if err != nil {
+		t.Fatalf("IssueAccountToken(verify_email) error = %v", err)
+	}
+	verified, err := store.VerifyEmail(ctx, verificationToken)
+	if err != nil || !verified.EmailVerified {
+		t.Fatalf("VerifyEmail() = %#v, %v", verified, err)
+	}
+	if _, err := store.VerifyEmail(ctx, verificationToken); err == nil {
+		t.Fatal("expected verification token reuse to be rejected")
+	}
+	expiredToken, err := store.IssueAccountToken(ctx, user.ID, "verify_email", time.Nanosecond)
+	if err != nil {
+		t.Fatalf("IssueAccountToken(expired) error = %v", err)
+	}
+	time.Sleep(time.Millisecond)
+	if _, err := store.VerifyEmail(ctx, expiredToken); err == nil {
+		t.Fatal("expected expired verification token to be rejected")
+	}
 	authenticated, err := store.Authenticate(ctx, email, "a-long-integration-password")
 	if err != nil || authenticated.ID != user.ID {
 		t.Fatalf("Authenticate() = %#v, %v", authenticated, err)
@@ -73,6 +95,30 @@ func TestPostgresUserAndRefreshTokenLifecycle(t *testing.T) {
 	if err != nil || len(events) == 0 || events[0].Action != "test_admin_action" {
 		t.Fatalf("ListAuditEvents() = %#v, %v", events, err)
 	}
+	sessionBeforeReset, err := store.CreateRefreshToken(ctx, user.ID, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateRefreshToken(before reset) error = %v", err)
+	}
+	resetToken, err := store.IssueAccountToken(ctx, user.ID, "password_reset", time.Hour)
+	if err != nil {
+		t.Fatalf("IssueAccountToken(password_reset) error = %v", err)
+	}
+	if _, err := store.ResetPassword(ctx, resetToken, "a-new-integration-password"); err != nil {
+		t.Fatalf("ResetPassword() error = %v", err)
+	}
+	if _, err := store.ResetPassword(ctx, resetToken, "another-password-value"); err == nil {
+		t.Fatal("expected password reset token reuse to be rejected")
+	}
+	if _, err := store.Authenticate(ctx, email, "a-long-integration-password"); err == nil {
+		t.Fatal("expected old password to be rejected")
+	}
+	if _, err := store.Authenticate(ctx, email, "a-new-integration-password"); err != nil {
+		t.Fatalf("new password should authenticate: %v", err)
+	}
+	if _, _, err := store.RotateRefreshToken(ctx, sessionBeforeReset, time.Hour); err == nil {
+		t.Fatal("expected password reset to revoke all existing refresh sessions")
+	}
+
 	disabled, err := store.UpdateUserStatus(ctx, user.ID, false)
 	if err != nil || disabled.IsActive {
 		t.Fatalf("UpdateUserStatus() = %#v, %v", disabled, err)
