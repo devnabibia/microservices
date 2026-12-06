@@ -33,7 +33,7 @@ type emailRequest struct {
 }
 
 type passwordResetRequest struct {
-	Token string `json:"token"`
+	Token    string `json:"token"`
 	Password string `json:"password"`
 }
 
