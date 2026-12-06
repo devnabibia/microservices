@@ -78,7 +78,6 @@ func TestRateLimitMiddlewareLimitsLoginWithoutBlockingHealth(t *testing.T) {
 	}
 }
 
-
 func TestRedisRateLimitStoreSharesBucketsAcrossInstances(t *testing.T) {
 	redisURL := os.Getenv("REDIS_URL")
 	if redisURL == "" {
@@ -134,7 +133,6 @@ func TestRateLimitStoreFailureFailsClosed(t *testing.T) {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusServiceUnavailable)
 	}
 }
-
 
 func TestLivenessProbeDoesNotDependOnRateLimitStore(t *testing.T) {
 	handler := rateLimitMiddlewareWithStore(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
