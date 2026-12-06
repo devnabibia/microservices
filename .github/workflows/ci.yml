@@ -28,7 +28,7 @@ jobs:
           cache: true
           cache-dependency-path: ${{ matrix.service }}/go.mod
       - name: Download dependencies
-        run: go mod download
+        run: go mod tidy
       - name: Format check
         run: test -z "$(gofmt -l .)"
       - name: Test
