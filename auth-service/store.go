@@ -60,8 +60,8 @@ func databasePoolSettingsFromEnv(lookup func(string) string) (databasePoolSettin
 		return databasePoolSettings{}, err
 	}
 	return databasePoolSettings{
-		maxConns: maxConns,
-		minConns: minConns,
+		maxConns:        maxConns,
+		minConns:        minConns,
 		maxConnLifetime: maxLifetime,
 		maxConnIdleTime: maxIdleTime,
 	}, nil
@@ -153,7 +153,7 @@ func (s *Store) migrate(ctx context.Context) error {
 
 	migrations := []schemaMigration{
 		{
-			version: 1,
+			version:    1,
 			statements: []string{
 		`CREATE TABLE IF NOT EXISTS users (
 			id BIGSERIAL PRIMARY KEY,
