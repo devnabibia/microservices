@@ -8,12 +8,6 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
     expose:
       - "8081"
-    healthcheck:
-      test: ["CMD", "/auth-service"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 5s
     restart: unless-stopped
 
   user-service:
@@ -24,6 +18,5 @@ services:
     ports:
       - "8080:8080"
     depends_on:
-      auth-service:
-        condition: service_started
+      - auth-service
     restart: unless-stopped
