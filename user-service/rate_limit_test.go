@@ -36,6 +36,7 @@ func TestRateLimitPoliciesAreRouteSpecific(t *testing.T) {
 		{http.MethodPost, "/user/password-reset/request", "recovery", 3},
 		{http.MethodPost, "/user/verify-email/resend", "recovery", 3},
 		{http.MethodPost, "/user/password-reset/confirm", "reset-confirm", 5},
+		{http.MethodPost, "/user/password/change", "password-change", 5},
 		{http.MethodPost, "/user/refresh", "refresh", 20},
 		{http.MethodGet, "/admin/users", "admin", 30},
 		{http.MethodGet, "/health/live", "default", 60},

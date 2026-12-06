@@ -87,6 +87,8 @@ func policyForRequest(method, path string) rateLimitPolicy {
 		return rateLimitPolicy{name: "recovery", capacity: 3, perSec: 0.05}
 	case "POST /user/password-reset/confirm":
 		return rateLimitPolicy{name: "reset-confirm", capacity: 5, perSec: 0.1}
+	case "POST /user/password/change":
+		return rateLimitPolicy{name: "password-change", capacity: 5, perSec: 0.1}
 	case "POST /user/refresh":
 		return rateLimitPolicy{name: "refresh", capacity: 20, perSec: 0.5}
 	}

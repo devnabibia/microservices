@@ -104,6 +104,20 @@ GET /user/verify
 Authorization: Bearer <access_token>
 ```
 
+### Change password
+
+Authenticated users can change their password by supplying their current password and a new password (10–128 characters):
+
+```http
+POST /user/password/change
+Authorization: Bearer <access_token>
+Content-Type: application/json
+
+{"current_password":"old-long-password","new_password":"new-long-password"}
+```
+
+The current password is verified before the change. The password update and revocation of all refresh sessions happen in one database transaction. Existing short-lived access tokens remain valid until their 15-minute expiry; clients should sign in again to establish a new refresh session. The endpoint has a dedicated gateway rate limit.
+
 ### Manage signed-in sessions
 
 List the active refresh-token sessions belonging to the authenticated account. The response exposes only session IDs and timestamps, never refresh tokens or token hashes.
