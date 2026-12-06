@@ -65,12 +65,11 @@ func (m *Mailer) send(to, subject, body string) error {
 	if err != nil { return fmt.Errorf("initialize SMTP client: %w", err) }
 	defer client.Close()
 
-	if ok, _ := client.Extension("STARTTLS"); ok {
-		if err := client.StartTLS(&tls.Config{ServerName: m.host, MinVersion: tls.VersionTLS12}); err != nil {
-			return fmt.Errorf("start SMTP TLS: %w", err)
-		}
-	} else if m.user != "" || m.pass != "" {
-		return fmt.Errorf("SMTP authentication requires STARTTLS support")
+	if ok, _ := client.Extension("STARTTLS"); !ok {
+		return fmt.Errorf("SMTP server must support STARTTLS")
+	}
+	if err := client.StartTLS(&tls.Config{ServerName: m.host, MinVersion: tls.VersionTLS12}); err != nil {
+		return fmt.Errorf("start SMTP TLS: %w", err)
 	}
 	if m.user != "" || m.pass != "" {
 		if m.user == "" || m.pass == "" { return fmt.Errorf("SMTP_USERNAME and SMTP_PASSWORD must both be configured") }
