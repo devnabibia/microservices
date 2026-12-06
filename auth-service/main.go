@@ -65,6 +65,7 @@ func main() {
 	mux.HandleFunc("GET /verify", verifyHandler(store, secret))
 	mux.HandleFunc("GET /me", meHandler(store, secret))
 	mux.Handle("GET /admin/users", adminOnly(store, secret, listUsersHandler(store)))
+	mux.Handle("GET /admin/audit-events", adminOnly(store, secret, listAuditEventsHandler(store)))
 	mux.Handle("PATCH /admin/users/{id}/role", adminOnly(store, secret, updateUserRoleHandler(store)))
 	mux.Handle("PATCH /admin/users/{id}/status", adminOnly(store, secret, updateUserStatusHandler(store)))
 
@@ -105,6 +106,9 @@ func registerHandler(store *Store) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not create account"})
 			return
 		}
+		if err := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "user_registered"); err != nil {
+			log.Printf("record registration audit event: %v", err)
+		}
 		writeJSON(w, http.StatusCreated, map[string]interface{}{"user": user})
 	}
 }
@@ -125,6 +129,9 @@ func loginHandler(store *Store, secret string) http.HandlerFunc {
 		user, err := store.Authenticate(ctx, input.Email, input.Password)
 		if err != nil {
 			if err.Error() == "invalid credentials" {
+				if auditErr := store.RecordAuditEvent(ctx, nil, nil, "login_failed"); auditErr != nil {
+					log.Printf("record failed login audit event: %v", auditErr)
+				}
 				writeJSON(w, http.StatusUnauthorized, apiError{Error: "invalid credentials"})
 			} else {
 				log.Printf("authenticate user: %v", err)
@@ -141,6 +148,9 @@ func loginHandler(store *Store, secret string) http.HandlerFunc {
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not create refresh token"})
 			return
+		}
+		if err := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "login_succeeded"); err != nil {
+			log.Printf("record login audit event: %v", err)
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"access_token": access, "refresh_token": refresh, "token_type": "Bearer",
@@ -167,6 +177,9 @@ func refreshHandler(store *Store, secret string) http.HandlerFunc {
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, apiError{Error: "could not create access token"})
 			return
+		}
+		if err := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "refresh_token_rotated"); err != nil {
+			log.Printf("record refresh audit event: %v", err)
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"access_token": access, "refresh_token": nextRefresh, "token_type": "Bearer",
