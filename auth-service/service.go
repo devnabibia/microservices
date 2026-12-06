@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -40,8 +39,7 @@ func CreateToken(username, secret string, expiresAt time.Time) (string, time.Tim
 		return "", time.Time{}, err
 	}
 	unsigned := header + "." + claims
-	signature := sign(unsigned, secret)
-	return unsigned + "." + signature, expiresAt, nil
+	return unsigned + "." + sign(unsigned, secret), expiresAt, nil
 }
 
 func VerifyToken(token, secret string, now time.Time) (string, error) {
@@ -69,11 +67,8 @@ func VerifyToken(token, secret string, now time.Time) (string, error) {
 	if err := json.Unmarshal(payload, &claims); err != nil {
 		return "", err
 	}
-	if claims.Subject == "" || claims.ExpiresAt <= now.Unix() || claims.IssuedAt > now.Add(time.Minute).Unix() {
+	if claims.Subject == "" || claims.IssuedAt <= 0 || claims.ExpiresAt <= now.Unix() || claims.IssuedAt > now.Add(time.Minute).Unix() || claims.ExpiresAt <= claims.IssuedAt {
 		return "", errors.New("expired or invalid claims")
-	}
-	if _, err := strconv.ParseInt(strconv.FormatInt(claims.ExpiresAt, 10), 10, 64); err != nil {
-		return "", err
 	}
 	return claims.Subject, nil
 }
