@@ -109,10 +109,11 @@ Public registration always creates an active `user` account. It never accepts a 
 The Auth Service exposes these administrator-only endpoints through the User Service gateway:
 
 - `GET /admin/users?limit=50&offset=0` — list accounts (maximum page size 100).
+- `GET /admin/audit-events?limit=50&offset=0` — view recent security and administrator events (maximum page size 100).
 - `PATCH /admin/users/{id}/role` with `{"role":"admin"}` or `{"role":"user"}` — change a role.
 - `PATCH /admin/users/{id}/status` with `{"active":false}` or `{"active":true}` — disable or reactivate an account.
 
-Send an access token in the `Authorization: Bearer <access_token>` header. The Auth Service loads the current account role and status from PostgreSQL for every administrator request; role values in client requests or JWT claims are not trusted. Ordinary users receive HTTP `403`; missing, expired, or disabled accounts receive HTTP `401`. An administrator cannot remove their own administrator role or deactivate their own account through these endpoints.
+Send an access token in the `Authorization: Bearer <access_token>` header. The Auth Service loads the current account role and status from PostgreSQL for every administrator request; role values in client requests or JWT claims are not trusted. Registration, successful/failed login, refresh rotation, and administrator role/status changes are recorded in PostgreSQL audit events. Audit records contain user IDs and action names, never passwords or raw tokens. Ordinary users receive HTTP `403`; missing, expired, or disabled accounts receive HTTP `401`. An administrator cannot remove their own administrator role or deactivate their own account through these endpoints.
 
 ### Initial administrator bootstrap
 
