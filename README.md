@@ -22,7 +22,8 @@ A two-service Go backend with PostgreSQL-backed user accounts, password hashing,
 2. Edit `.env` and set strong, unique values. Use hexadecimal secrets so the database password is safe inside the PostgreSQL connection URL. Generate both values with:
 
    ```sh
-   openssl rand -hex 32
+   openssl rand -hex 24  # POSTGRES_PASSWORD
+   openssl rand -hex 32  # JWT_SECRET
    ```
 
 3. Start the stack:
