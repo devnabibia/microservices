@@ -66,3 +66,32 @@ func TestMailerRejectsInvalidPort(t *testing.T) {
 		t.Fatal("expected invalid SMTP port to disable mail delivery")
 	}
 }
+
+func TestMailerRejectsInsecurePublicURL(t *testing.T) {
+	t.Setenv("SMTP_HOST", "smtp.example.test")
+	t.Setenv("SMTP_PORT", "587")
+	t.Setenv("SMTP_FROM", "noreply@example.test")
+	for _, value := range []string{
+		"http://app.example.test",
+		"javascript:alert(1)",
+		"https://user:pass@app.example.test",
+		"https://app.example.test/path?token=leak",
+	} {
+		t.Setenv("APP_PUBLIC_URL", value)
+		if NewMailerFromEnv().Configured() {
+			t.Fatalf("expected URL %q to be rejected", value)
+		}
+	}
+}
+
+func TestMailerAllowsHTTPSAndLocalDevelopmentURLs(t *testing.T) {
+	t.Setenv("SMTP_HOST", "smtp.example.test")
+	t.Setenv("SMTP_PORT", "587")
+	t.Setenv("SMTP_FROM", "noreply@example.test")
+	for _, value := range []string{"https://app.example.test", "http://localhost:8080", "http://127.0.0.1:8080"} {
+		t.Setenv("APP_PUBLIC_URL", value)
+		if !NewMailerFromEnv().Configured() {
+			t.Fatalf("expected URL %q to be accepted", value)
+		}
+	}
+}
