@@ -66,6 +66,13 @@ func TestPostgresUserAndRefreshTokenLifecycle(t *testing.T) {
 	if err != nil || len(users) == 0 {
 		t.Fatalf("ListUsers() = %d users, %v", len(users), err)
 	}
+	if err := store.RecordAuditEvent(ctx, &user.ID, &user.ID, "test_admin_action"); err != nil {
+		t.Fatalf("RecordAuditEvent() error = %v", err)
+	}
+	events, err := store.ListAuditEvents(ctx, 10, 0)
+	if err != nil || len(events) == 0 || events[0].Action != "test_admin_action" {
+		t.Fatalf("ListAuditEvents() = %#v, %v", events, err)
+	}
 	disabled, err := store.UpdateUserStatus(ctx, user.ID, false)
 	if err != nil || disabled.IsActive {
 		t.Fatalf("UpdateUserStatus() = %#v, %v", disabled, err)
