@@ -99,7 +99,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              ":8081",
-		Handler:           securityHeaders(mux),
+		Handler:           securityHeaders(requestIDMiddleware(mux)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
