@@ -6,8 +6,9 @@ A two-service Go backend with PostgreSQL-backed user accounts, password hashing,
 
 - **User Service** — public API gateway on port `8080`.
 - **Auth Service** — private authentication service on port `8081`.
-- **PostgreSQL 16** — stores user accounts and hashed refresh-token records.
-- The Auth Service uses pgx for PostgreSQL access; both services use Go's standard HTTP library.
+- **PostgreSQL 16** — stores user accounts, token records, audit events and the encrypted email outbox.
+- **Redis 7** — shares route-specific gateway rate-limit buckets across User Service replicas.
+- The Auth Service uses pgx for PostgreSQL access; the gateway uses Redis for shared rate limiting and Go's standard HTTP library for HTTP routing.
 
 ## Run with Docker Compose
 
@@ -182,21 +183,21 @@ GitHub Actions checks formatting, tests, and builds for both services.
 
 ## Request rate limiting
 
-The public User Service gateway applies token-bucket limits per socket peer IP and route class. When `REDIS_URL` is configured, an atomic Redis Lua script stores shared buckets so limits apply consistently across gateway replicas. Docker Compose starts Redis and configures the gateway to use it by default. If `REDIS_URL` is empty, the service falls back to a process-local limiter for lightweight development:
+The public User Service gateway applies token-bucket limits per socket peer IP and route class:
 
 | Route class | Burst | Refill |
 |---|---:|---:|
 | Login | 10 | 0.2 requests/second |
 | Registration | 5 | 0.05 requests/second |
 | Verification resend and password-reset request | 3 | 0.05 requests/second |
-| Password-reset confirmation | 5 | 0.1 requests/second |
+| Password-reset confirmation and password change | 5 | 0.1 requests/second |
 | Refresh | 20 | 0.5 requests/second |
 | Administrator routes | 30 | 1 request/second |
 | Other routes | 60 | 5 requests/second |
 
-Requests over a limit receive HTTP `429` with a `Retry-After` header. The limiter bounds each route-class client table and periodically removes idle entries. It uses the socket peer address and deliberately does not trust client-supplied `X-Forwarded-For` headers. The Auth Service is private behind the User Service gateway and does not apply a second per-IP limiter, which would otherwise treat all gateway traffic as one client.
+When `REDIS_URL` is configured, an atomic Redis Lua script stores shared buckets so limits are consistent across gateway replicas. Docker Compose starts Redis and configures the gateway to use it by default. Set `REDIS_URL` to a managed Redis `rediss://` endpoint when deploying outside Compose. The gateway uses Redis server time, hashes client keys before storing them, and fails closed with HTTP `503` if the shared store becomes unavailable. Readiness checks include Redis.
 
-With Redis configured, route buckets are shared across replicas and use Redis server time to avoid application-host clock skew. If Redis becomes unavailable, the gateway fails closed with HTTP `503` and readiness fails rather than silently disabling abuse protection. The local fallback is process-local and resets when a process restarts. The limiter uses the socket peer address and deliberately ignores caller-supplied `X-Forwarded-For`; when deploying behind a reverse proxy, enforce client-aware rate limits at the trusted ingress or add an explicit trusted-proxy policy rather than blindly trusting forwarded headers.
+When `REDIS_URL` is empty, the gateway falls back to an in-memory limiter for local development. That fallback is process-local and not shared across replicas. The limiter uses the socket peer address and deliberately ignores caller-supplied `X-Forwarded-For`; behind a reverse proxy, enforce client-aware limits at the trusted ingress or add an explicit trusted-proxy policy rather than blindly trusting forwarded headers. Liveness probes bypass the limiter; readiness checks the required dependencies.
 
 ## Security and production notes
 
