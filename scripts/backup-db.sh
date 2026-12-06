@@ -29,7 +29,15 @@ mkdir -p "$backup_dir"
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 base="$backup_dir/microservices-$timestamp.dump"
 temporary="$backup_dir/.microservices-$timestamp.dump.tmp"
-trap 'rm -f "$temporary"' EXIT
+output=""
+success=0
+cleanup() {
+  rm -f "$temporary"
+  if [[ "$success" != "1" && -n "$output" ]]; then
+    rm -f "$output" "$output.sha256"
+  fi
+}
+trap cleanup EXIT
 
 docker compose exec -T database pg_dump -U microservices -d microservices -Fc > "$temporary"
 if [[ ! -s "$temporary" ]]; then
@@ -48,3 +56,4 @@ fi
 (cd "$(dirname "$output")" && sha256sum "$(basename "$output")" > "$(basename "$output").sha256")
 echo "Database backup created: $output"
 echo "Checksum created: $output.sha256"
+success=1
