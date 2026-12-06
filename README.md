@@ -193,3 +193,8 @@ Both HTTP services handle `SIGINT` and `SIGTERM`, stop accepting new requests, a
 The User Service records Prometheus text-format request counters and latency histograms with bounded labels (HTTP method and status). Enable `GET /metrics` by setting a strong `METRICS_TOKEN` in `.env`; scrape it with an `Authorization: Bearer <METRICS_TOKEN>` header. When the token is unset, the endpoint returns `404` rather than exposing operational data publicly.
 
 The gateway generates or validates an `X-Request-ID` for each request, returns it to the caller, and forwards it to the private Auth Service. The Auth Service preserves the same ID in its response. Request IDs are limited to safe ASCII characters and 64 characters to prevent header injection. Do not use request IDs as authentication credentials.
+
+
+## Continuous integration and dependency security
+
+Pull requests and feature-branch pushes run formatting checks, race-enabled tests, `go vet`, builds, and container-image builds for both services. A Docker Compose smoke test starts PostgreSQL and both services, checks liveness/readiness, registers an unverified account, and confirms that the account cannot log in before email verification. A separate scheduled and pull-request vulnerability workflow runs `govulncheck` for both Go modules. Dependabot checks Go modules and GitHub Actions weekly.
